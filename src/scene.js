@@ -14,6 +14,11 @@ function createScene(container, previewMaxScale) {
         <div class="avatar-core avatar-head">
           <div class="head-frame">
             <img class="part head" data-part="head" alt="">
+            <div class="default-details" hidden>
+              <span class="gaze-eye gaze-left"><span></span></span>
+              <span class="gaze-eye gaze-right"><span></span></span>
+              <span class="hat-charm"><span></span></span>
+            </div>
             <img class="part eye-blink" alt="" hidden>
           </div>
         </div>
@@ -45,13 +50,16 @@ function createScene(container, previewMaxScale) {
   const mouseImage = mouse.querySelector('.device-image');
   const headFrame = scene.querySelector('.head-frame');
   const headImage = headFrame.querySelector('.head');
+  const defaultDetails = headFrame.querySelector('.default-details');
   const blinkImage = headFrame.querySelector('.eye-blink');
   for (const image of [keyboardImage, mouseImage]) {
     image.addEventListener('load', () => { image.hidden = !image.naturalWidth; });
   }
   for (const image of [headImage, blinkImage]) {
     image.addEventListener('load', () => {
-      blinkImage.hidden = !(headImage.complete && headImage.naturalWidth && blinkImage.complete && blinkImage.naturalWidth);
+      const headReady = headImage.complete && headImage.naturalWidth;
+      defaultDetails.hidden = !headReady || headImage.classList.contains('custom');
+      blinkImage.hidden = !(headReady && blinkImage.complete && blinkImage.naturalWidth);
     });
   }
   const clickClasses = ['click-primary', 'click-secondary', 'click-other'];
@@ -102,6 +110,50 @@ function createScene(container, previewMaxScale) {
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
   let keyboardLayout = 'full';
+  let lookTime;
+  let lookTargetX = 0, lookTargetY = 0;
+  let eyeX = 0, eyeY = 0, headX = 0, headY = 0, charmAngle = 0, charmVelocity = 0;
+
+  function lookAt(x, y) {
+    if (reducedMotion.matches || (lookTargetX === x && lookTargetY === y)) return;
+    lookTargetX = x;
+    lookTargetY = y;
+    lookTime ??= performance.now();
+    requestPoseFrame();
+  }
+
+  function advanceLook(now) {
+    if (lookTime == null) return;
+    const delta = Math.max(0, Math.min(now - lookTime, 32)) / 1000;
+    lookTime = now;
+    const eyeFollow = 1 - Math.exp(-delta / .036);
+    const headFollow = 1 - Math.exp(-delta / .12);
+    eyeX += (lookTargetX - eyeX) * eyeFollow;
+    eyeY += (lookTargetY - eyeY) * eyeFollow;
+
+    // The eyes lead the turn. Movement of the head pulls the charm away from vertical.
+    const stepX = (eyeX - headX) * headFollow;
+    const stepY = (eyeY - headY) * headFollow;
+    headX += stepX;
+    headY += stepY;
+    charmVelocity += (-105 * charmAngle - 10 * charmVelocity) * delta;
+    charmAngle += charmVelocity * delta - 29 * stepX - 5 * stepY;
+
+    if (Math.hypot(headX - lookTargetX, headY - lookTargetY, eyeX - lookTargetX, eyeY - lookTargetY) < .002 &&
+        Math.abs(charmAngle) < .08 && Math.abs(charmVelocity) < .4) {
+      headX = eyeX = lookTargetX;
+      headY = eyeY = lookTargetY;
+      charmAngle = charmVelocity = 0;
+      lookTime = null;
+    }
+    scene.style.setProperty('--gaze-x', `${eyeX * 2}px`);
+    scene.style.setProperty('--gaze-y', `${eyeY * .8}px`);
+    scene.style.setProperty('--gaze-visibility', Math.min(1, Math.hypot(eyeX, eyeY) * 8));
+    scene.style.setProperty('--look-x', `${headX * 2.8}px`);
+    scene.style.setProperty('--look-y', `${headY * 1.6}px`);
+    scene.style.setProperty('--look-angle', `${headX * 1.8}deg`);
+    scene.style.setProperty('--charm-angle', `${Math.max(-16, Math.min(16, charmAngle))}deg`);
+  }
 
   function handRestOffset(point, weight = 1) {
     // Resting hands scale with the figure. Device contact stays in desk coordinates.
@@ -120,11 +172,13 @@ function createScene(container, previewMaxScale) {
     const targetX = baseX + handOffset.x - offsetX;
     const targetY = baseY + handOffset.y - offsetY;
     const baseLength = Math.hypot(reachX, reachY);
-    const length = Math.hypot(targetX, targetY) / baseLength;
     const width = figureScale * Math.hypot(baseX, baseY) / baseLength;
-    const angle = Math.atan2(targetY, targetX);
     const sourceAngle = Math.atan2(reachY, reachX);
-    element.style.transform = `translate(${offsetX}px, ${offsetY}px) rotate(${angle}rad) scale(${length}, ${width}) rotate(${-sourceAngle}rad)`;
+    // Use the same breath displacement as the torso, with the fingertip fixed in desk space.
+    const y = `calc(${targetY}px - var(--breath-y))`;
+    const reach = `calc(hypot(${targetX}px, ${y}) / ${baseLength}px)`;
+    element.style.transform = `translate(${offsetX}px, calc(${offsetY}px + var(--breath-y)))
+      rotate(atan2(${y}, ${targetX}px)) scale(${reach}, ${width}) rotate(${-sourceAngle}rad)`;
   }
 
   function poseHands() {
@@ -152,6 +206,9 @@ function createScene(container, previewMaxScale) {
 
   function advancePose(now) {
     poseFrame = null;
+    advanceLook(now);
+    if (lookTime != null) requestPoseFrame();
+    if (!mouseTravel && !typingHands.some(hand => hand.motion)) return;
     for (const hand of typingHands) {
       const motion = hand.motion;
       if (!motion) continue;
@@ -225,12 +282,13 @@ function createScene(container, previewMaxScale) {
     poseHands();
   }
 
-  function lightKey(key) {
+  function lightKey(key, followKey) {
     const previousHand = activeHand;
     clearKey();
     activeKey = key;
     key.classList.add('is-pressed');
     const point = keyPoint(key);
+    if (followKey) lookAt(Math.max(-.72, Math.min(.72, (point.x - centerX) / 148)), .72);
     activeHand = mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
@@ -240,6 +298,7 @@ function createScene(container, previewMaxScale) {
     const reachTime = hand === rightHand ? Math.max(keyReachTime, mouseProgress * mouseTravelTime) : keyReachTime;
     keyTimer = setTimeout(() => {
       clearKey();
+      if (!mouseEngaged) lookAt(0, 0);
       moveTypingHand(hand, hand.rest, 125);
       poseHands();
     }, reachTime + keyHoldTime);
@@ -254,25 +313,28 @@ function createScene(container, previewMaxScale) {
     }, duration));
   }
 
-  function animate({ key, clicks, scroll, moved, x, y }) {
+  function animate({ key, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
     const pointerUsed = moved || clicks || scroll;
     if (pointerUsed) {
       mouseX = x * 4.5;
       mouseY = y * 2.5;
-      scene.style.setProperty('--look-x', x * 1.8 + 'px');
-      scene.style.setProperty('--look-y', y * 1.2 + 'px');
+      lookAt(gazeX, gazeY);
       scene.style.setProperty('--mouse-x', mouseX + 'px');
       scene.style.setProperty('--mouse-y', mouseY + 'px');
       setMouseEngaged(true);
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => setMouseEngaged(false), 720);
+      idleTimer = setTimeout(() => {
+        setMouseEngaged(false);
+        lookAt(0, 0);
+      }, 720);
     } else if (key) {
       clearTimeout(idleTimer);
       setMouseEngaged(false);
     }
 
     const keycap = keys.get(key);
-    if (keycap?.offsetWidth) lightKey(keycap);
+    if (keycap?.offsetWidth) lightKey(keycap, !pointerUsed);
+    else if (key && !pointerUsed) lookAt(0, 0);
     const mousePulseDuration = mouseProgress < .55 ? 360 : 145;
     clickClasses.forEach((name, index) => {
       if (clicks & (1 << index)) pulseMouse(name, mousePulseDuration);
@@ -287,6 +349,8 @@ function createScene(container, previewMaxScale) {
     clearTimeout(idleTimer);
     cancelAnimationFrame(poseFrame);
     poseFrame = mouseTravel = null;
+    lookTime = null;
+    lookTargetX = lookTargetY = eyeX = eyeY = headX = headY = charmAngle = charmVelocity = 0;
     for (const hand of typingHands) {
       hand.motion = null;
       hand.point = hand.rest;
@@ -298,7 +362,7 @@ function createScene(container, previewMaxScale) {
       scene.classList.remove(name);
     }
     mousePulses.clear();
-    for (const dimension of ['look-x', 'look-y', 'mouse-x', 'mouse-y']) {
+    for (const dimension of ['look-x', 'look-y', 'look-angle', 'gaze-x', 'gaze-y', 'gaze-visibility', 'charm-angle', 'mouse-x', 'mouse-y']) {
       scene.style.removeProperty('--' + dimension);
     }
     poseHands();
@@ -309,6 +373,9 @@ function createScene(container, previewMaxScale) {
     scene.style.transform = 'translate(-50%, -50%) scale(' + fit * previewScale + ')';
   };
   new ResizeObserver(resize).observe(container);
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches) reset();
+  });
   resize();
   poseHands();
 
@@ -363,6 +430,7 @@ function createScene(container, previewMaxScale) {
       }
       if (state.appearanceVersion === version) return;
       version = state.appearanceVersion;
+      if (state.custom.includes('head')) defaultDetails.hidden = true;
       for (const part of scene.querySelectorAll('[data-part]')) {
         const name = part.dataset.part;
         part.classList.toggle('custom', state.custom.includes(name));

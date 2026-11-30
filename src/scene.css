@@ -1,4 +1,9 @@
 #stage, #preview { position: relative; overflow: hidden; }
+@property --breath-y {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .scene {
   position: absolute;
   top: 50%;
@@ -11,8 +16,10 @@
   --character-scale: 1;
   --look-x: 0px;
   --look-y: 0px;
+  --look-angle: 0deg;
   --mouse-x: 0px;
   --mouse-y: 0px;
+  animation: breathing 4.9s ease-in-out infinite;
 }
 .workstation {
   position: absolute;
@@ -21,7 +28,7 @@
 .avatar-core {
   position: absolute;
   inset: 0;
-  transform: scale(var(--character-scale));
+  transform: translateY(var(--breath-y)) scale(var(--character-scale));
   transform-origin: 172px 263px;
 }
 .avatar-head { z-index: 5; }
@@ -46,6 +53,7 @@
   width: 200px;
   height: 224px;
   transform-origin: 50% 74%;
+  transform: translate(var(--look-x), var(--look-y)) rotate(var(--look-angle));
   animation: look 4.6s ease-in-out infinite, blink 18s linear infinite;
 }
 .head { inset: 0; width: 100%; height: 100%; object-position: center 79%; }
@@ -267,15 +275,18 @@
   transform: scaleX(-1) translateY(1.3px);
 }
 
+@keyframes breathing {
+  0%, 100% { --breath-y: 0px; }
+  46% { --breath-y: -1.35px; }
+}
 @keyframes look {
-  0%, 100% { transform: translate(var(--look-x), var(--look-y)) rotate(-.2deg); }
-  50% { transform: translate(var(--look-x), calc(var(--look-y) - 1px)) rotate(.3deg); }
+  0%, 100% { rotate: -.2deg; }
+  50% { rotate: .3deg; }
 }
 @keyframes blink {
   0%, 14.45%, 15.78%, 36.25%, 37.58%, 65.25%, 66.58%, 84.3%, 85.63%, 100% { --eye-closure: 0; }
   14.95%, 15.11%, 36.75%, 36.91%, 65.75%, 65.91%, 84.8%, 84.96% { --eye-closure: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .head-frame { transform: translate(var(--look-x), var(--look-y)); }
-  .scene * { animation: none; }
+  .scene, .scene * { animation: none; }
 }

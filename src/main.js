@@ -116,13 +116,19 @@ function poll() {
 
   if (moved || activity.key || activity.clicks || activity.scroll) {
     const normalize = (value, span) => Math.max(-1, Math.min(1, (2 * value / span) - 1));
+    const bounds = pet.getBounds();
+    const dx = point.x - (bounds.x + bounds.width * .5);
+    const dy = point.y - (bounds.y + bounds.height * .47);
+    const gazeDistance = Math.max(bounds.width, Math.hypot(dx, dy));
     const packet = {
       key: activity.key,
       clicks: activity.clicks,
       scroll: activity.scroll,
       moved: Boolean(moved),
       x: normalize(point.x - area.x, area.width),
-      y: normalize(point.y - area.y, area.height)
+      y: normalize(point.y - area.y, area.height),
+      gazeX: dx / gazeDistance,
+      gazeY: dy / gazeDistance
     };
     send(pet, 'pet:activity', packet);
     send(settings, 'pet:activity', packet);
