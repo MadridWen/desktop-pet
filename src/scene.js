@@ -5,7 +5,7 @@ const defaultBlinkFrame = { width: 400, height: 448, top: 224, bottom: 282 };
 
 function createScene(container, previewMaxScale) {
   container.innerHTML = `
-    <div class="scene" aria-hidden="true">
+    <div class="scene scene-paused" aria-hidden="true">
       <div class="workstation">
         <div class="desk-shadow"></div>
         <div class="avatar-core">
@@ -107,6 +107,7 @@ function createScene(container, previewMaxScale) {
   const keyHoldTime = 85;
   const mouseTravelTime = 250;
   let keyTimer, idleTimer, poseFrame, activeKey, activeHand, mouseTravel;
+  let sceneActive = false;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
   let keyboardLayout = 'full';
@@ -201,7 +202,7 @@ function createScene(container, previewMaxScale) {
   }
 
   function requestPoseFrame() {
-    if (poseFrame == null) poseFrame = requestAnimationFrame(advancePose);
+    if (sceneActive && poseFrame == null) poseFrame = requestAnimationFrame(advancePose);
   }
 
   function advancePose(now) {
@@ -233,7 +234,7 @@ function createScene(container, previewMaxScale) {
     const target = hand.motion?.to;
     if (target?.x === point.x && target.y === point.y && target.contact === point.contact) return;
     const distance = Math.hypot(point.x - hand.point.x, point.y - hand.point.y);
-    if (reducedMotion.matches || distance === 0) {
+    if (!sceneActive || reducedMotion.matches || distance === 0) {
       hand.motion = null;
       hand.point = point;
       return;
@@ -314,6 +315,7 @@ function createScene(container, previewMaxScale) {
   }
 
   function animate({ key, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
+    if (!sceneActive) return;
     const pointerUsed = moved || clicks || scroll;
     if (pointerUsed) {
       mouseX = x * 4.5;
@@ -368,6 +370,13 @@ function createScene(container, previewMaxScale) {
     poseHands();
   }
 
+  function setActive(active) {
+    if (sceneActive === active) return;
+    sceneActive = active;
+    scene.classList.toggle('scene-paused', !active);
+    if (!active) reset();
+  }
+
   const resize = () => {
     const fit = Math.min(container.clientWidth / scene.offsetWidth, container.clientHeight / scene.offsetHeight);
     scene.style.transform = 'translate(-50%, -50%) scale(' + fit * previewScale + ')';
@@ -414,6 +423,7 @@ function createScene(container, previewMaxScale) {
   return {
     animate,
     reset,
+    setActive,
     appearance(state) {
       if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);
       setOptionalImage(keyboardImage, customImageUrl('keyboard-' + keyboardLayout, state));

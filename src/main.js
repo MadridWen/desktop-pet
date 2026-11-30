@@ -13,6 +13,7 @@ const keyboardLayouts = ['full', 'tkl'];
 const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse', 'head-closed'];
 const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
+const hiddenPetReleaseDelay = 30_000;
 const isPetScale = (value) => Number.isInteger(value) && value >= 75 && value <= 150;
 const isCharacterScale = (value) => Number.isInteger(value) && value >= 80 && value <= 120;
 const entry = (file) => path.join(__dirname, file);
@@ -22,10 +23,14 @@ const nativePath = app.isPackaged
   : path.join(__dirname, '..', 'native', 'build', 'Release', 'input.node');
 
 let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, lastPoint;
+let petReleaseTimer;
+let petReady = false;
+let petRequested = false;
 let choosing = false;
 let blinkOverlay;
 let quitting = false;
 let locked = false;
+let sleeping = false;
 let status = supportsInput ? 'off' : 'unavailable';
 let appearanceVersion = Date.now();
 
@@ -92,6 +97,29 @@ function send(window, channel, value) {
   if (window && !window.isDestroyed()) window.webContents.send(channel, value);
 }
 
+function isWindowVisible(window) {
+  return Boolean(window && !window.isDestroyed() && window.isVisible() && !window.isMinimized());
+}
+
+function isSceneActive(window) {
+  return !quitting && !locked && !sleeping && isWindowVisible(pet) &&
+    (window === pet || isWindowVisible(window));
+}
+
+function syncSceneVisibility(window) {
+  if (!window || window.isDestroyed()) return;
+  const active = isSceneActive(window);
+  send(window, 'pet:scene-active', active);
+  window.webContents.setBackgroundThrottling(!active);
+}
+
+function updatePetVisibility() {
+  updateSettingsLayer();
+  syncSceneVisibility(pet);
+  syncSceneVisibility(settings);
+  updateListening();
+}
+
 function syncWindows(updateTray = true) {
   const snapshot = state();
   send(pet, 'pet:state', snapshot);
@@ -101,6 +129,7 @@ function syncWindows(updateTray = true) {
 }
 
 function poll() {
+  if (!pet || pet.isDestroyed()) return;
   const activity = input.takeActivity();
   const point = screen.getCursorScreenPoint();
   const area = screen.getDisplayNearestPoint(point).bounds;
@@ -131,7 +160,7 @@ function poll() {
       gazeY: dy / gazeDistance
     };
     send(pet, 'pet:activity', packet);
-    send(settings, 'pet:activity', packet);
+    if (isSceneActive(settings)) send(settings, 'pet:activity', packet);
   }
 }
 
@@ -146,7 +175,7 @@ function stopListening() {
 
 function updateListening(request = false) {
   if (!supportsInput) return syncWindows();
-  if (!config.enabled || locked || !pet?.isVisible()) {
+  if (!config.enabled || !isSceneActive(pet)) {
     stopListening();
     status = config.enabled ? 'paused' : 'off';
   } else if (!input) {
@@ -184,9 +213,9 @@ function petBounds() {
   };
 }
 
-function rememberPosition() {
-  if (quitting || !pet || pet.isDestroyed()) return;
-  const { x, y } = pet.getBounds();
+function rememberPosition(window = pet) {
+  if (quitting || !window || window !== pet || window.isDestroyed()) return;
+  const { x, y } = window.getBounds();
   config.position = { x, y };
   saveConfig();
 }
@@ -200,8 +229,7 @@ function commonOptions() {
       preload: entry('preload.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false,
-      backgroundThrottling: false
+      nodeIntegration: false
     }
   };
 }
@@ -229,8 +257,37 @@ function updateSettingsLayer() {
   if (needsFloating) settings.moveTop();
 }
 
-function createPet() {
-  pet = new BrowserWindow({
+function showPet(onboarding = false) {
+  if (quitting) return;
+  clearTimeout(petReleaseTimer);
+  petRequested = true;
+  if (!pet) createPet(onboarding);
+  if (petReady) pet.showInactive();
+  else refreshTray();
+}
+
+function onPetHidden(window) {
+  if (window !== pet || quitting) return;
+  petRequested = false;
+  updatePetVisibility();
+  clearTimeout(moveTimer);
+  rememberPosition(window);
+  clearTimeout(petReleaseTimer);
+  petReleaseTimer = setTimeout(() => {
+    if (!quitting && !petRequested && pet === window && !window.isDestroyed() && !window.isVisible()) {
+      window.destroy();
+    }
+  }, hiddenPetReleaseDelay);
+}
+
+function hidePet() {
+  if (!pet || pet.isDestroyed() || quitting) return;
+  if (pet.isVisible()) pet.hide();
+  else onPetHidden(pet);
+}
+
+function createPet(onboarding) {
+  const window = new BrowserWindow({
     ...commonOptions(),
     ...petBounds(),
     frame: false,
@@ -244,34 +301,67 @@ function createPet() {
     fullscreenable: false,
     roundedCorners: false
   });
-  lockNavigation(pet);
-  pet.setAlwaysOnTop(true, 'floating');
+  pet = window;
+  petReady = false;
+  lockNavigation(window);
+  window.setAlwaysOnTop(true, 'floating');
   if (process.platform === 'darwin') {
-    pet.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   }
-  pet.setIgnoreMouseEvents(config.clickThrough);
-  pet.on('move', () => {
+  window.setIgnoreMouseEvents(config.clickThrough);
+  window.on('move', () => {
     clearTimeout(moveTimer);
-    moveTimer = setTimeout(rememberPosition, 250);
+    moveTimer = setTimeout(() => rememberPosition(window), 250);
     updateSettingsLayer();
   });
-  pet.on('resize', updateSettingsLayer);
-  pet.on('close', (event) => {
+  window.on('resize', updateSettingsLayer);
+  window.on('close', (event) => {
     if (quitting) return;
     event.preventDefault();
-    pet.hide();
+    hidePet();
   });
-  for (const event of ['hide', 'show']) {
-    pet.on(event, () => {
-      updateSettingsLayer();
-      updateListening();
-    });
+  window.on('hide', () => onPetHidden(window));
+  window.on('show', () => {
+    if (window !== pet || quitting) return;
+    clearTimeout(petReleaseTimer);
+    petRequested = true;
+    updatePetVisibility();
+  });
+  window.on('closed', () => {
+    if (window !== pet) return;
+    pet = null;
+    petReady = petRequested = false;
+    clearTimeout(moveTimer);
+    clearTimeout(petReleaseTimer);
+    if (!quitting) updatePetVisibility();
+  });
+  window.once('ready-to-show', () => {
+    if (window !== pet || quitting) return;
+    petReady = true;
+    if (!petRequested) return;
+    window.showInactive();
+    if (onboarding && !config.onboarded) showSettings();
+  });
+  window.loadFile(entry('pet.html')).catch((error) => {
+    if (window.isDestroyed()) return;
+    console.error('Could not load desktop pet:', error.message);
+    window.destroy();
+  });
+}
+
+function resetPetPosition() {
+  config.position = null;
+  const bounds = petBounds();
+  clearTimeout(moveTimer);
+  if (pet) {
+    pet.setBounds(bounds);
+    rememberPosition();
+  } else {
+    const { x, y } = bounds;
+    config.position = { x, y };
+    saveConfig();
   }
-  pet.once('ready-to-show', () => {
-    pet.showInactive();
-    if (!config.onboarded) showSettings();
-  });
-  pet.loadFile(entry('pet.html'));
+  showPet();
 }
 
 function showSettings() {
@@ -290,10 +380,17 @@ function showSettings() {
     autoHideMenuBar: true,
     backgroundColor: '#1b1d29'
   });
-  lockNavigation(settings);
-  settings.once('ready-to-show', () => settings?.show());
-  for (const event of ['show', 'hide', 'move', 'resize', 'minimize', 'restore']) {
-    settings.on(event, updateSettingsLayer);
+  const window = settings;
+  lockNavigation(window);
+  window.once('ready-to-show', () => {
+    if (window === settings && !quitting) window.show();
+  });
+  for (const event of ['move', 'resize']) window.on(event, updateSettingsLayer);
+  for (const event of ['show', 'hide', 'minimize', 'restore']) {
+    window.on(event, () => {
+      updateSettingsLayer();
+      syncSceneVisibility(window);
+    });
   }
   settings.on('focus', () => {
     if (status === 'permission') updateListening();
@@ -312,9 +409,9 @@ function refreshTray() {
   if (!tray || quitting) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '桌宠设置', click: showSettings },
-    { label: pet?.isVisible() ? '隐藏桌宠' : '显示桌宠', click: () => {
-      if (pet.isVisible()) pet.hide();
-      else pet.showInactive();
+    { label: petRequested ? '隐藏桌宠' : '显示桌宠', click: () => {
+      if (petRequested) hidePet();
+      else showPet();
     } },
     { label: config.enabled ? '暂停输入联动' : '开启输入联动', enabled: supportsInput, click: () => {
       changeOptions({ enabled: !config.enabled }, true);
@@ -417,9 +514,9 @@ async function selectImage(part) {
 
 function route(channel, windows, callback) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (!windows().some((window) => window?.webContents === event.sender) ||
-        event.senderFrame !== event.sender.mainFrame) throw new Error('Unknown window');
-    return callback(...args);
+    const window = windows().find((candidate) => candidate && !candidate.isDestroyed() && candidate.webContents === event.sender);
+    if (!window || event.senderFrame !== event.sender.mainFrame) throw new Error('Unknown window');
+    return callback(window, ...args);
   });
 }
 
@@ -463,19 +560,17 @@ function startApp() {
   tray = new Tray(trayImage);
   tray.setToolTip('花影桌宠');
   tray.on('double-click', showSettings);
-  createPet();
-  refreshTray();
-
   route('pet:get-state', () => [pet, settings], state);
+  route('pet:get-scene-active', () => [pet, settings], isSceneActive);
   route('pet:open-settings', () => [pet], showSettings);
   route('pet:quit', () => [settings], () => app.quit());
-  route('pet:set-options', () => [settings], (options) => changeOptions(options, true));
-  route('pet:copy-image-prompt', () => [settings], (part) => {
+  route('pet:set-options', () => [settings], (_window, options) => changeOptions(options, true));
+  route('pet:copy-image-prompt', () => [settings], (_window, part) => {
     if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
     return clipboard.writeText(imagePrompt(part));
   });
-  route('pet:change-image', () => [settings], (part) => parts.includes(part) ? selectImage(part) : {});
-  route('pet:reset-image', () => [settings], async (part) => {
+  route('pet:change-image', () => [settings], (_window, part) => parts.includes(part) ? selectImage(part) : {});
+  route('pet:reset-image', () => [settings], async (_window, part) => {
     if (!parts.includes(part)) return {};
     try {
       await fsp.rm(partFile(part), { force: true });
@@ -491,26 +586,28 @@ function startApp() {
     }
   });
   route('pet:check-permission', () => [settings], () => updateListening());
-  route('pet:show', () => [settings], () => pet.showInactive());
-  route('pet:reset-position', () => [settings], () => {
-    config.position = null;
-    pet.setBounds(petBounds());
-    rememberPosition();
-    pet.showInactive();
-  });
+  route('pet:show', () => [settings], () => showPet());
+  route('pet:reset-position', () => [settings], resetPetPosition);
 
   const setLocked = (value) => {
     locked = value;
-    updateListening();
+    updatePetVisibility();
   };
   powerMonitor.on('lock-screen', () => setLocked(true));
   powerMonitor.on('unlock-screen', () => setLocked(false));
-  powerMonitor.on('suspend', () => setLocked(true));
-  powerMonitor.on('resume', () => setLocked(false));
+  powerMonitor.on('suspend', () => {
+    sleeping = true;
+    updatePetVisibility();
+  });
+  powerMonitor.on('resume', () => {
+    sleeping = false;
+    updatePetVisibility();
+  });
   screen.on('display-removed', () => pet?.setBounds(petBounds()));
   screen.on('display-metrics-changed', (_event, _display, metrics) => {
     if (metrics.includes('workArea') || metrics.includes('bounds')) pet?.setBounds(petBounds());
   });
+  showPet(true);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -524,8 +621,11 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => {
+    if (quitting) return;
     clearTimeout(moveTimer);
-    rememberPosition();
+    clearTimeout(petReleaseTimer);
+    if (pet && !pet.isDestroyed()) rememberPosition();
+    else if (config) saveConfig();
     quitting = true;
     stopListening();
   });

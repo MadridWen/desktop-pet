@@ -5,9 +5,21 @@ const listen = (channel, callback) => {
   ipcRenderer.on(channel, (_event, data) => callback(data));
 };
 
+function onSceneActive(callback) {
+  let receivedUpdate = false;
+  listen('pet:scene-active', (active) => {
+    receivedUpdate = true;
+    callback(active);
+  });
+  return ipcRenderer.invoke('pet:get-scene-active').then(active => {
+    if (!receivedUpdate) callback(active);
+  });
+}
+
 contextBridge.exposeInMainWorld('deskPet', Object.freeze({
   getState: () => ipcRenderer.invoke('pet:get-state'),
   onState: (callback) => listen('pet:state', callback),
+  onSceneActive,
   onActivity: (callback) => listen('pet:activity', callback),
   onReset: (callback) => listen('pet:reset', callback),
   openSettings: () => ipcRenderer.invoke('pet:open-settings'),

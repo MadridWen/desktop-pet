@@ -287,6 +287,8 @@
   0%, 14.45%, 15.78%, 36.25%, 37.58%, 65.25%, 66.58%, 84.3%, 85.63%, 100% { --eye-closure: 0; }
   14.95%, 15.11%, 36.75%, 36.91%, 65.75%, 65.91%, 84.8%, 84.96% { --eye-closure: 1; }
 }
+.scene-paused, .scene-paused * { animation-play-state: paused; }
+.scene-paused .mouse { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .scene, .scene * { animation: none; }
 }
