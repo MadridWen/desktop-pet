@@ -1,7 +1,7 @@
 {
   "name": "blossom-desk-pet",
   "productName": "Blossom Desk Pet",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "花影桌宠 · 随鼠标和键盘动作的桌面伙伴",
   "author": "MadridWen",
   "license": "MIT",
@@ -49,6 +49,11 @@
       "minimumSystemVersion": "13.0",
       "identity": "-",
       "hardenedRuntime": false
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "assets/icon.png",
+      "category": "Utility"
     }
   }
 }

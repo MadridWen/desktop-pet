@@ -51,6 +51,9 @@ jobs:
           - runner: macos-15-intel
             target: mac
             arch: x64
+          - runner: ubuntu-latest
+            target: linux
+            arch: x64
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -91,6 +94,7 @@ jobs:
           path: |
             dist/BlossomDeskPet-*.exe
             dist/BlossomDeskPet-*.dmg
+            dist/BlossomDeskPet-*.AppImage
           if-no-files-found: error
 
   release:
@@ -117,16 +121,23 @@ jobs:
           windows=( *-x64.exe )
           apple=( *-arm64.dmg )
           intel=( *-x64.dmg )
-          [[ ${#windows[@]} = 1 && ${#apple[@]} = 1 && ${#intel[@]} = 1 ]]
-          files=( "${windows[0]}" "${apple[0]}" "${intel[0]}" )
+          linux=( *-linux-*.AppImage )
+          [[ ${#windows[@]} = 1 && ${#apple[@]} = 1 && ${#intel[@]} = 1 && ${#linux[@]} = 1 ]]
+          files=( "${windows[0]}" "${apple[0]}" "${intel[0]}" "${linux[0]}" )
           sha256sum "${files[@]}" > SHA256SUMS.txt
 
           cat > /tmp/blossom-release-notes.md <<'NOTES'
-          - 修复打开设置时桌宠失去置顶的问题。切换到其他应用时，桌宠保持浮在普通窗口上方。
-          - 设置窗口和桌宠重叠或打开图片选择器时，临时提高设置窗口的层级。
-          - Windows 10 / 11（x64）：下载 `.exe` 安装。
-          - macOS 13 或更新版本：Apple 芯片选 `arm64.dmg`，Intel 芯片选 `x64.dmg`。打开磁盘映像并将应用拖入「应用程序」。
-          - 第一次打开后，在设置中开启「输入联动」。macOS 还需要允许「输入监控」。
+          ## 更新内容
+
+          - 可切换 104 键全尺寸或 87 键无数字小键盘布局。两种布局各自保存键盘图片，鼠标图片可单独替换。
+          - 外观设置支持一键复制 AI 生图提示词。设置右上角可直接退出应用。
+
+          ## 下载与安装
+
+          - **Windows 10 / 11（x64）** 下载 `.exe` 安装。
+          - **macOS 13 或更新版本** Apple 芯片下载 `arm64.dmg`，Intel 芯片下载 `x64.dmg`。打开磁盘映像并将应用拖入「应用程序」。
+          - **Linux（x64）** 下载 `.AppImage`，授予文件执行权限后运行。支持桌宠显示和外观设置。
+          - 全局键鼠联动支持 Windows 和 macOS。macOS 需在系统设置中允许「输入监控」。
           - Windows 安装程序没有商业代码签名。macOS 使用临时签名，未经 Apple 公证，首次打开时可能需要在「隐私与安全性」允许。
           NOTES
 

@@ -10,6 +10,7 @@ const imagePrompt = require('./image-prompts');
 const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
 const keyboardLayouts = ['full', 'tkl'];
 const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse'];
+const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
 const scales = [75, 100, 125, 150];
 const characterScales = [80, 90, 100, 110, 120];
@@ -23,7 +24,7 @@ let pet, settings, tray, dataDir, config, input, timer, moveTimer, lastPoint;
 let choosing = false;
 let quitting = false;
 let locked = false;
-let status = 'off';
+let status = supportsInput ? 'off' : 'unavailable';
 let appearanceVersion = Date.now();
 
 app.setName('Blossom Desk Pet');
@@ -128,11 +129,10 @@ function stopListening() {
 }
 
 function updateListening(request = false) {
+  if (!supportsInput) return syncWindows();
   if (!config.enabled || locked || !pet?.isVisible()) {
     stopListening();
     status = config.enabled ? 'paused' : 'off';
-  } else if (!['win32', 'darwin'].includes(process.platform)) {
-    status = 'unavailable';
   } else if (!input) {
     status = 'module-error';
   } else {
@@ -300,7 +300,7 @@ function refreshTray() {
       if (pet.isVisible()) pet.hide();
       else pet.showInactive();
     } },
-    { label: config.enabled ? '暂停输入联动' : '开启输入联动', click: () => {
+    { label: config.enabled ? '暂停输入联动' : '开启输入联动', enabled: supportsInput, click: () => {
       changeOptions({ enabled: !config.enabled }, true);
       if (config.enabled && status !== 'on') showSettings();
     } },

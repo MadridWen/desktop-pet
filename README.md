@@ -13,12 +13,15 @@
 | Windows 10 / 11（x64） | `BlossomDeskPet-…-x64.exe` |
 | macOS 13 及以上（Apple 芯片） | `BlossomDeskPet-…-arm64.dmg` |
 | macOS 13 及以上（Intel 芯片） | `BlossomDeskPet-…-x64.dmg` |
+| Linux（x86-64） | `BlossomDeskPet-…-linux-x86_64.AppImage` |
 
 macOS 用户请打开磁盘映像并将应用拖入「应用程序」。安装包使用临时签名，未经 Apple 公证，首次打开时可能需要在系统设置的「隐私与安全性」中点按「仍要打开」。Windows 安装程序没有商业代码签名。
 
+Linux 用户请给下载的 AppImage 授予执行权限，再运行该文件。如果系统无法挂载 AppImage，可运行 `./BlossomDeskPet-*-linux-x86_64.AppImage --appimage-extract`，再运行 `./squashfs-root/AppRun`。Linux 支持桌宠显示和外观设置。全局键鼠联动支持 Windows 和 macOS。
+
 ## 使用
 
-1. 第一次打开会显示设置。在「输入联动」中点击开启。macOS 还需要在「系统设置 → 隐私与安全性 → 输入监控」里启用 **Blossom Desk Pet**，返回应用后点「重新检测」。如果系统提示重新启动应用，请先退出桌宠再打开。请从 DMG 将应用拖进「应用程序」，再打开当前安装的版本并授权。
+1. 第一次打开会显示设置。Windows 和 macOS 用户可在「输入联动」中点击开启。macOS 还需要在「系统设置 → 隐私与安全性 → 输入监控」里启用 **Blossom Desk Pet**，返回应用后点「重新检测」。如果系统提示重新启动应用，请先退出桌宠再打开。请从 DMG 将应用拖进「应用程序」，再打开当前安装的版本并授权。
 2. 拖动桌宠角色可以改变位置。点桌宠右下角的齿轮，或通过 Windows 托盘 / macOS 菜单栏图标，打开设置、隐藏或显示桌宠以及停用输入联动。
 3. 在「外观」里选择 104 键全尺寸布局或 87 键无数字小键盘布局。点击键盘或鼠标行的「替换」可导入正俯视图片。两种布局各自保存键盘图片，按键和鼠标动画继续在对应位置显示。键盘图片请使用与所选布局相符的美式 ANSI 配列。
 4. 角色的头部、上半身和手臂也可以分别替换。所有图片支持单张 12 MB 以内的 PNG 或 JPEG，推荐使用透明 PNG。每行都可以复制对应的 AI 生图提示词，导入后也可以单独恢复默认。
@@ -38,7 +41,7 @@ npm run build:native
 npm start
 ```
 
-在 Windows 运行 `npm run package -- --win --x64` 可生成 NSIS 安装程序。在目标架构的 Mac 运行 `npm run package -- --mac` 可生成 DMG。发布工作流使用原生 Windows、Intel Mac 和 Apple 芯片 Mac 分别构建，并把安装包和 SHA-256 校验清单上传到同一个 GitHub Release。
+在 Windows 运行 `npm run package -- --win --x64` 可生成 NSIS 安装程序。在目标架构的 Mac 运行 `npm run package -- --mac` 可生成 DMG。在 x64 Linux 上运行 `npm run package -- --linux --x64` 可生成 AppImage。发布工作流分别构建这四个安装包，并把安装包和 SHA-256 校验清单上传到同一个 GitHub Release。
 
 默认角色的头部、上半身和双手由项目提供的参考图生成。
 
