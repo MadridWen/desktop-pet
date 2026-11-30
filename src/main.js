@@ -6,22 +6,24 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const imagePrompt = require('./image-prompts');
+const createBlinkOverlay = require('./blink-overlay');
 
 const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
 const keyboardLayouts = ['full', 'tkl'];
-const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse'];
+const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse', 'head-closed'];
 const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
-const scales = [75, 100, 125, 150];
-const characterScales = [80, 90, 100, 110, 120];
+const isPetScale = (value) => Number.isInteger(value) && value >= 75 && value <= 150;
+const isCharacterScale = (value) => Number.isInteger(value) && value >= 80 && value <= 120;
 const entry = (file) => path.join(__dirname, file);
 const asset = (name) => path.join(__dirname, '..', 'assets', name + '.png');
 const nativePath = app.isPackaged
   ? path.join(process.resourcesPath, 'input.node')
   : path.join(__dirname, '..', 'native', 'build', 'Release', 'input.node');
 
-let pet, settings, tray, dataDir, config, input, timer, moveTimer, lastPoint;
+let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, lastPoint;
 let choosing = false;
+let blinkOverlay;
 let quitting = false;
 let locked = false;
 let status = supportsInput ? 'off' : 'unavailable';
@@ -44,14 +46,17 @@ function loadConfig() {
     onboarded: saved?.onboarded === true,
     enabled: saved?.enabled === true,
     clickThrough: saved?.clickThrough === true,
-    scale: scales.includes(saved?.scale) ? saved.scale : 100,
-    characterScale: characterScales.includes(saved?.characterScale) ? saved.characterScale : 100,
+    showSettingsButton: saved?.showSettingsButton !== false,
+    scale: isPetScale(saved?.scale) ? saved.scale : 100,
+    characterScale: isCharacterScale(saved?.characterScale) ? saved.characterScale : 100,
+    customBlink: saved?.customBlink === true,
     keyboardLayout: keyboardLayouts.includes(saved?.keyboardLayout) ? saved.keyboardLayout : 'full',
     position: Number.isInteger(position?.x) && Number.isInteger(position?.y) ? position : null
   };
 }
 
 function saveConfig() {
+  clearTimeout(saveTimer);
   const file = path.join(dataDir, 'settings.json');
   try {
     fs.writeFileSync(file + '.tmp', JSON.stringify(config, null, 2));
@@ -66,15 +71,19 @@ function partFile(part) {
 }
 
 function state() {
+  const custom = parts.filter((part) => fs.existsSync(partFile(part)));
+  const hasCustomBlink = config.customBlink && custom.includes('head') && custom.includes('head-closed');
   return {
     enabled: config.enabled,
     clickThrough: config.clickThrough,
+    showSettingsButton: config.showSettingsButton,
     scale: config.scale,
     characterScale: config.characterScale,
     keyboardLayout: config.keyboardLayout,
     status,
     platform: process.platform,
-    custom: parts.filter((part) => fs.existsSync(partFile(part))),
+    custom: hasCustomBlink ? custom : custom.filter((part) => part !== 'head-closed'),
+    blinkFrame: (hasCustomBlink && blinkOverlay?.frame) || null,
     appearanceVersion
   };
 }
@@ -83,11 +92,12 @@ function send(window, channel, value) {
   if (window && !window.isDestroyed()) window.webContents.send(channel, value);
 }
 
-function syncWindows() {
+function syncWindows(updateTray = true) {
   const snapshot = state();
   send(pet, 'pet:state', snapshot);
   send(settings, 'pet:state', snapshot);
-  refreshTray();
+  if (updateTray) refreshTray();
+  return snapshot;
 }
 
 function poll() {
@@ -150,7 +160,7 @@ function updateListening(request = false) {
       status = 'listener-error';
     }
   }
-  syncWindows();
+  return syncWindows();
 }
 
 function petBounds() {
@@ -266,13 +276,13 @@ function showSettings() {
   }
   settings = new BrowserWindow({
     ...commonOptions(),
-    width: 760,
-    height: 688,
+    width: 880,
+    height: 700,
     minWidth: 580,
     minHeight: 580,
     maximizable: false,
     autoHideMenuBar: true,
-    backgroundColor: '#171018'
+    backgroundColor: '#1b1d29'
   });
   lockNavigation(settings);
   settings.once('ready-to-show', () => settings?.show());
@@ -306,35 +316,56 @@ function refreshTray() {
     } },
     { label: '鼠标穿透', type: 'checkbox', checked: config.clickThrough, click: (item) =>
       changeOptions({ clickThrough: item.checked }) },
+    { label: '显示桌宠设置按钮', type: 'checkbox', checked: config.showSettingsButton, click: (item) =>
+      changeOptions({ showSettingsButton: item.checked }) },
     { type: 'separator' },
     { label: '退出花影桌宠', click: () => app.quit() }
   ]));
 }
 
 function changeOptions(options, requestPermission = false) {
-  const { enabled, clickThrough, scale, characterScale, keyboardLayout } = options || {};
+  const { enabled, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout } = options || {};
   if (typeof enabled === 'boolean') config.enabled = enabled;
   if (typeof clickThrough === 'boolean') {
     config.clickThrough = clickThrough;
     pet?.setIgnoreMouseEvents(clickThrough);
   }
-  if (scales.includes(scale) && scale !== config.scale) {
+  if (typeof showSettingsButton === 'boolean') config.showSettingsButton = showSettingsButton;
+  if (isPetScale(scale) && scale !== config.scale) {
     config.scale = scale;
-    config.position = pet?.getBounds() ?? config.position;
-    pet?.setBounds(petBounds());
-    rememberPosition();
+    if (pet) {
+      config.position = pet.getBounds();
+      pet.setBounds(petBounds());
+      const { x, y } = pet.getBounds();
+      config.position = { x, y };
+    }
   }
-  if (characterScales.includes(characterScale)) config.characterScale = characterScale;
+  if (isCharacterScale(characterScale)) config.characterScale = characterScale;
   if (keyboardLayouts.includes(keyboardLayout)) config.keyboardLayout = keyboardLayout;
   config.onboarded = true;
+  if (enabled === undefined && clickThrough === undefined &&
+      showSettingsButton === undefined && keyboardLayout === undefined) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveConfig, 250);
+    return syncWindows(false);
+  }
   saveConfig();
-  if (typeof enabled === 'boolean') updateListening(requestPermission && enabled);
-  else syncWindows();
-  return state();
+  return typeof enabled === 'boolean' ? updateListening(requestPermission && enabled) : syncWindows();
+}
+
+function syncAppearance(part, nextBlinkOverlay = null) {
+  if (part === 'head' || part === 'head-closed') {
+    blinkOverlay = nextBlinkOverlay;
+    config.customBlink = Boolean(blinkOverlay);
+    saveConfig();
+  }
+  appearanceVersion++;
+  syncWindows();
 }
 
 async function selectImage(part) {
   if (choosing) return { error: '已有图片选择窗口打开。' };
+  if (part === 'head-closed' && !fs.existsSync(partFile('head'))) return { error: '请先替换头部图片。' };
   choosing = true;
   try {
     updateSettingsLayer();
@@ -359,11 +390,15 @@ async function selectImage(part) {
     const reduced = Math.max(width, height) > 1024
       ? image.resize(width >= height ? { width: 1024 } : { height: 1024 })
       : image;
+    let nextBlinkOverlay = null;
+    if (part === 'head-closed') {
+      nextBlinkOverlay = createBlinkOverlay(nativeImage.createFromPath(partFile('head')), reduced);
+      if (!nextBlinkOverlay) return { error: '请在睁眼原图上只修改眼睛，保留画布尺寸和头部位置。' };
+    }
     const destination = partFile(part);
     await fsp.writeFile(destination + '.tmp', reduced.toPNG());
     await fsp.rename(destination + '.tmp', destination);
-    appearanceVersion++;
-    syncWindows();
+    syncAppearance(part, nextBlinkOverlay);
     return {};
   } catch (error) {
     console.error('Could not import image:', error.message);
@@ -387,6 +422,12 @@ function startApp() {
   dataDir = path.join(app.getPath('userData'), 'appearance');
   fs.mkdirSync(dataDir, { recursive: true });
   config = loadConfig();
+  if (config.customBlink) {
+    blinkOverlay = createBlinkOverlay(
+      nativeImage.createFromPath(partFile('head')),
+      nativeImage.createFromPath(partFile('head-closed'))
+    );
+  }
   try {
     input = require(nativePath);
   } catch (error) {
@@ -396,12 +437,16 @@ function startApp() {
   protocol.handle('pet-image', async (request) => {
     const url = new URL(request.url);
     const part = url.pathname.slice(1);
-    if (url.hostname !== 'part' || !parts.includes(part)) return new Response(null, { status: 404 });
-    const file = partFile(part);
-    const data = await fsp.readFile(file).catch((error) => {
-      if (error.code !== 'ENOENT') console.error('Could not read appearance:', error.message);
-      return characterParts.includes(part) ? fsp.readFile(asset(part)) : null;
-    });
+    if (url.hostname !== 'part') return new Response(null, { status: 404 });
+    let data;
+    if (part === 'head-blink' && url.searchParams.get('v') === String(appearanceVersion)) {
+      data = blinkOverlay?.png;
+    } else if (parts.includes(part)) {
+      data = await fsp.readFile(partFile(part)).catch((error) => {
+        if (error.code !== 'ENOENT') console.error('Could not read appearance:', error.message);
+        return characterParts.includes(part) ? fsp.readFile(asset(part)) : null;
+      });
+    }
     if (!data) return new Response(null, { status: 404 });
     return new Response(data, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   });
@@ -421,15 +466,14 @@ function startApp() {
   route('pet:set-options', () => [settings], (options) => changeOptions(options, true));
   route('pet:copy-image-prompt', () => [settings], (part) => {
     if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
-    clipboard.writeText(imagePrompt(part));
+    return clipboard.writeText(imagePrompt(part));
   });
   route('pet:change-image', () => [settings], (part) => parts.includes(part) ? selectImage(part) : {});
   route('pet:reset-image', () => [settings], async (part) => {
     if (!parts.includes(part)) return {};
     try {
       await fsp.rm(partFile(part), { force: true });
-      appearanceVersion++;
-      syncWindows();
+      syncAppearance(part);
       return {};
     } catch {
       return { error: '无法恢复默认图片，请重试。' };

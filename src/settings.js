@@ -1,12 +1,13 @@
 'use strict';
 
 const api = window.deskPet;
-const { appearance, animate, reset } = createScene(document.querySelector('#preview'));
 const get = (id) => document.getElementById(id);
+const { appearance, animate, reset } = createScene(get('preview'), Number(get('scale').max));
 const labels = [
   ['keyboard', '键盘'],
   ['mouse', '鼠标'],
   ['head', '头部'],
+  ['head-closed', '闭眼头部'],
   ['body', '上半身'],
   ['keyboard-hand', '键盘左手'],
   ['keyboard-right-hand', '键盘右手'],
@@ -25,26 +26,106 @@ const statuses = {
 
 let latest;
 let importing = false;
+let feedbackTimer;
+
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+function selectTab(activeTab) {
+  for (const tab of tabs) {
+    const selected = tab === activeTab;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    get(tab.getAttribute('aria-controls')).hidden = !selected;
+  }
+  activeTab.focus();
+  report('');
+}
+
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', (event) => {
+    let next;
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+      case 'ArrowRight': next = (index + 1) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next]);
+  });
+});
 
 function imagePart(part) {
   return part === 'keyboard' ? 'keyboard-' + latest.keyboardLayout : part;
 }
 
 function report(message) {
-  get('feedback').textContent = message;
+  const feedback = get('feedback');
+  clearTimeout(feedbackTimer);
+  feedback.textContent = message;
+  if (message) feedbackTimer = setTimeout(() => { feedback.textContent = ''; }, 5000);
 }
 
 async function action(job, success) {
   try {
     report('');
     const result = await job();
-    if (result?.error) report(result.error);
-    else if (success) report(success);
+    if (result?.error) {
+      report(result.error);
+      return false;
+    }
+    if (success) report(success);
+    return true;
   } catch (error) {
     console.error(error);
     report('操作未完成，请重试。');
+    return false;
   }
 }
+
+function bindScale(id, option) {
+  const slider = get(id);
+  const output = document.querySelector(`output[for="${id}"]`);
+  const min = Number(slider.min);
+  const max = Number(slider.max);
+  let pending = false;
+
+  function showScale(value) {
+    slider.value = value;
+    output.value = `${value}%`;
+    slider.setAttribute('aria-valuetext', output.value);
+    slider.style.setProperty('--range-progress', `${100 * (value - min) / (max - min)}%`);
+  }
+
+  slider.addEventListener('input', async () => {
+    showScale(slider.valueAsNumber);
+    if (pending) return;
+    pending = true;
+    try {
+      let value;
+      do {
+        value = slider.valueAsNumber;
+        await api.setOptions({ [option]: value });
+      } while (slider.valueAsNumber !== value);
+    } catch (error) {
+      console.error(error);
+      showScale(latest?.[option] ?? 100);
+      report('大小调整未完成，请重试。');
+    } finally {
+      pending = false;
+    }
+  });
+
+  return (state) => {
+    if (!pending) showScale(state[option]);
+    slider.disabled = false;
+  };
+}
+
+const updateScale = bindScale('scale', 'scale');
+const updateCharacterScale = bindScale('character-scale', 'characterScale');
 
 async function changeImage(part) {
   if (importing) return;
@@ -56,27 +137,30 @@ async function changeImage(part) {
 }
 
 for (const [part, label] of labels) {
-  const row = document.createElement('div');
+  const row = document.createElement('li');
   row.className = 'part-row';
   row.innerHTML = `
-    <img class="thumb" alt="">
+    <span class="thumb-slot"><img class="thumb" alt="" hidden></span>
     <div class="part-info"><strong></strong><small></small></div>
-    <button type="button" class="quiet copy-prompt" disabled>复制提示词</button>
-    <button type="button" class="quiet replace" disabled>替换</button>
-    <button type="button" class="quiet restore" hidden>恢复</button>`;
+    <div class="part-actions">
+      <button type="button" class="quiet copy-prompt" disabled>复制提示词</button>
+      <button type="button" class="outlined replace" disabled>替换</button>
+      <button type="button" class="quiet restore" hidden>恢复</button>
+    </div>`;
   row.querySelector('strong').textContent = label;
   const copy = row.querySelector('.copy-prompt');
   const replace = row.querySelector('.replace');
   const restore = row.querySelector('.restore');
   copy.setAttribute('aria-label', `复制提示词（${label}）`);
   replace.setAttribute('aria-label', '替换' + label);
-  restore.setAttribute('aria-label', '恢复默认' + label);
+  if (part === 'head-closed') restore.textContent = '移除';
+  restore.setAttribute('aria-label', (part === 'head-closed' ? '移除' : '恢复默认') + label);
   copy.addEventListener('click', () =>
     action(() => api.copyImagePrompt(imagePart(part)), `已复制${label}提示词到剪贴板。`));
   replace.addEventListener('click', () => changeImage(imagePart(part)));
   restore.addEventListener('click', () => action(() => api.resetImage(imagePart(part))));
   rows.set(part, { image: row.querySelector('img'), detail: row.querySelector('small'), copy, replace, restore });
-  get('parts').append(row);
+  get(part === 'keyboard' || part === 'mouse' ? 'device-parts' : 'character-parts').append(row);
 }
 
 function renderParts() {
@@ -86,7 +170,8 @@ function renderParts() {
   for (const [part, row] of rows) {
     const name = imagePart(part);
     const custom = latest.custom.includes(name);
-    row.image.hidden = (part === 'keyboard' || part === 'mouse') && !custom;
+    const requiresHead = part === 'head-closed' && !latest.custom.includes('head');
+    row.image.hidden = (part === 'keyboard' || part === 'mouse' || part === 'head-closed') && !custom;
     if (row.image.hidden) {
       row.image.removeAttribute('src');
     } else {
@@ -94,13 +179,34 @@ function renderParts() {
       if (row.image.src !== url) row.image.src = url;
     }
     row.detail.textContent = custom ? '自定义图片' : '默认素材';
+    if (part === 'head-closed') {
+      if (custom) row.detail.textContent = latest.blinkFrame ? '已启用眨眼' : '需重新导入';
+      else row.detail.textContent = requiresHead ? '先替换头部' : '尚未导入';
+    }
     row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || (part === 'keyboard-hand' && custom));
     row.copy.disabled = importing;
-    row.replace.disabled = importing;
+    row.replace.disabled = importing || requiresHead;
     row.restore.hidden = !custom;
     row.restore.disabled = importing;
   }
 }
+
+function bindToggle(id, option) {
+  const toggle = get(id);
+  toggle.addEventListener('change', async () => {
+    const checked = toggle.checked;
+    if (!await action(() => api.setOptions({ [option]: checked })) && toggle.checked === checked) {
+      toggle.checked = latest[option];
+    }
+  });
+  return (state) => {
+    toggle.checked = state[option];
+    toggle.disabled = false;
+  };
+}
+
+const updateClickThrough = bindToggle('click-through', 'clickThrough');
+const updateSettingsButton = bindToggle('show-settings-button', 'showSettingsButton');
 
 function update(state) {
   latest = state;
@@ -115,20 +221,17 @@ function update(state) {
   const retry = state.status === 'permission' || state.status === 'listener-error';
   get('open-permission').hidden = state.platform !== 'darwin' || !retry;
   get('check-permission').hidden = !retry;
-  get('scale').value = state.scale;
-  get('character-scale').value = state.characterScale;
+  updateScale(state);
+  updateCharacterScale(state);
+  updateClickThrough(state);
+  updateSettingsButton(state);
   get('keyboard-layout').value = state.keyboardLayout;
-  get('click-through').checked = state.clickThrough;
 }
 
 get('show-pet').addEventListener('click', () => action(api.showPet));
 get('quit').addEventListener('click', () => action(api.quit));
-get('scale').addEventListener('change', (event) => action(() => api.setOptions({ scale: Number(event.target.value) })));
-get('character-scale').addEventListener('change', (event) =>
-  action(() => api.setOptions({ characterScale: Number(event.target.value) })));
 get('keyboard-layout').addEventListener('change', (event) =>
   action(() => api.setOptions({ keyboardLayout: event.target.value })));
-get('click-through').addEventListener('change', (event) => action(() => api.setOptions({ clickThrough: event.target.checked })));
 get('reset-position').addEventListener('click', () => action(api.resetPosition));
 get('open-permission').addEventListener('click', () => action(api.permissionSettings));
 get('check-permission').addEventListener('click', () => action(api.checkPermission));

@@ -34,6 +34,11 @@
   height: 138px;
   object-position: center 50%;
 }
+@property --eye-closure {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
 .head-frame {
   position: absolute;
   left: 72px;
@@ -41,16 +46,17 @@
   width: 200px;
   height: 224px;
   transform-origin: 50% 74%;
-  animation: look 4.6s ease-in-out infinite;
+  animation: look 4.6s ease-in-out infinite, blink 18s linear infinite;
 }
-.head-frame .part { inset: 0; width: 100%; height: 100%; }
-.head { object-position: center 79%; }
+.head { inset: 0; width: 100%; height: 100%; object-position: center 79%; }
 .head.custom { object-position: center bottom; }
 .head-frame:has(.head.custom) { height: 172px; }
-.head-frame:has(.head.custom) .eye-blink { display: none; }
 .eye-blink {
-  opacity: 0;
-  animation: blink 18s linear infinite;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  --blink-edge: calc(var(--blink-top) + (var(--blink-bottom) - var(--blink-top) + 1.5px) * var(--eye-closure));
+  mask-image: linear-gradient(to bottom, #000 calc(var(--blink-edge) - 1.5px), transparent var(--blink-edge));
 }
 .desk-shadow {
   position: absolute;
@@ -266,8 +272,8 @@
   50% { transform: translate(var(--look-x), calc(var(--look-y) - 1px)) rotate(.3deg); }
 }
 @keyframes blink {
-  0%, 14.5%, 15.55%, 36.3%, 37.35%, 65.3%, 66.35%, 84.35%, 85.4%, 100% { opacity: 0; }
-  14.76%, 15.23%, 36.56%, 37.03%, 65.56%, 66.03%, 84.61%, 85.08% { opacity: 1; }
+  0%, 14.45%, 15.78%, 36.25%, 37.58%, 65.25%, 66.58%, 84.3%, 85.63%, 100% { --eye-closure: 0; }
+  14.95%, 15.11%, 36.75%, 36.91%, 65.75%, 65.91%, 84.8%, 84.96% { --eye-closure: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .head-frame { transform: translate(var(--look-x), var(--look-y)); }

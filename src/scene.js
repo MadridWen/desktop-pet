@@ -1,6 +1,9 @@
 'use strict';
 
-function createScene(container) {
+// The bundled eye overlay is painted on the default head's 400 × 448 canvas.
+const defaultBlinkFrame = { width: 400, height: 448, top: 224, bottom: 282 };
+
+function createScene(container, previewMaxScale) {
   container.innerHTML = `
     <div class="scene" aria-hidden="true">
       <div class="workstation">
@@ -11,7 +14,7 @@ function createScene(container) {
         <div class="avatar-core avatar-head">
           <div class="head-frame">
             <img class="part head" data-part="head" alt="">
-            <img class="part eye-blink" src="../assets/eye-blink.png" alt="">
+            <img class="part eye-blink" alt="" hidden>
           </div>
         </div>
         <div class="desk"></div>
@@ -40,8 +43,16 @@ function createScene(container) {
   const keys = createDeskKeyboard(keyboard);
   const keyboardImage = keyboard.querySelector('.device-image');
   const mouseImage = mouse.querySelector('.device-image');
+  const headFrame = scene.querySelector('.head-frame');
+  const headImage = headFrame.querySelector('.head');
+  const blinkImage = headFrame.querySelector('.eye-blink');
   for (const image of [keyboardImage, mouseImage]) {
     image.addEventListener('load', () => { image.hidden = !image.naturalWidth; });
+  }
+  for (const image of [headImage, blinkImage]) {
+    image.addEventListener('load', () => {
+      blinkImage.hidden = !(headImage.complete && headImage.naturalWidth && blinkImage.complete && blinkImage.naturalWidth);
+    });
   }
   const clickClasses = ['click-primary', 'click-secondary', 'click-other'];
   const mousePulses = new Map();
@@ -71,8 +82,8 @@ function createScene(container) {
     return toDeskPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   }
 
-  const leftRest = { x: 254, y: 297 };
-  const rightRest = { x: 211, y: 297 };
+  const leftRest = { x: 254, y: 297, contact: 0 };
+  const rightRest = { x: 211, y: 297, contact: 0 };
   const leftHand = { ...armAt('.keyboard-arm', 244, 301), point: leftRest, rest: leftRest };
   const rightHand = { ...armAt('.keyboard-right-arm', 177, 301), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
@@ -89,24 +100,35 @@ function createScene(container) {
   const mouseTravelTime = 250;
   let keyTimer, idleTimer, poseFrame, activeKey, activeHand, mouseTravel;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
-  let figureScale = 1, version;
+  let figureScale = 1, previewScale = 1, version;
   let keyboardLayout = 'full';
 
-  function placeArm(arm, handX, handY) {
+  function handRestOffset(point, weight = 1) {
+    // Resting hands scale with the figure. Device contact stays in desk coordinates.
+    const scale = (figureScale - 1) * (1 - point.contact) * weight;
+    return { x: (point.x - centerX) * scale, y: (point.y - centerY) * scale };
+  }
+
+  function placeArm(arm, handX, handY, handOffset) {
     const { element, shoulderX, shoulderY } = arm;
     const offsetX = (shoulderX - centerX) * (figureScale - 1);
     const offsetY = (shoulderY - centerY) * (figureScale - 1);
     const reachX = arm.x - shoulderX;
     const reachY = arm.y - shoulderY;
-    const targetX = handX - shoulderX - offsetX;
-    const targetY = handY - shoulderY - offsetY;
-    const angle = Math.atan2(targetY, targetX) - Math.atan2(reachY, reachX);
-    const length = Math.hypot(targetX, targetY) / Math.hypot(reachX, reachY);
-    element.style.transform = `translate(${offsetX}px, ${offsetY}px) rotate(${angle}rad) scale(${length})`;
+    const baseX = handX - shoulderX;
+    const baseY = handY - shoulderY;
+    const targetX = baseX + handOffset.x - offsetX;
+    const targetY = baseY + handOffset.y - offsetY;
+    const baseLength = Math.hypot(reachX, reachY);
+    const length = Math.hypot(targetX, targetY) / baseLength;
+    const width = figureScale * Math.hypot(baseX, baseY) / baseLength;
+    const angle = Math.atan2(targetY, targetX);
+    const sourceAngle = Math.atan2(reachY, reachX);
+    element.style.transform = `translate(${offsetX}px, ${offsetY}px) rotate(${angle}rad) scale(${length}, ${width}) rotate(${-sourceAngle}rad)`;
   }
 
   function poseHands() {
-    placeArm(leftHand, leftHand.point.x, leftHand.point.y);
+    placeArm(leftHand, leftHand.point.x, leftHand.point.y, handRestOffset(leftHand.point));
 
     // Both right-hand poses share one shoulder and travel along one wrist path.
     const p = mouseProgress;
@@ -114,7 +136,7 @@ function createScene(container) {
     const x = rightHand.point.x + (mouseRest.x + mouseX - rightHand.point.x) * p;
     const y = rightHand.point.y + (mouseRest.y + mouseY - rightHand.point.y) * p
       - Math.sin(Math.PI * p) * 24;
-    placeArm(arm, x, y);
+    placeArm(arm, x, y, handRestOffset(rightHand.point, 1 - p));
     rightHand.element.classList.toggle('pose-inactive', arm !== rightHand);
     mouseHand.element.classList.toggle('pose-inactive', arm !== mouseHand);
   }
@@ -136,7 +158,8 @@ function createScene(container) {
       const p = easeProgress(motion, now);
       hand.point = {
         x: motion.from.x + (motion.to.x - motion.from.x) * p,
-        y: motion.from.y + (motion.to.y - motion.from.y) * p - Math.sin(Math.PI * p) * motion.lift
+        y: motion.from.y + (motion.to.y - motion.from.y) * p - Math.sin(Math.PI * p) * motion.lift,
+        contact: motion.from.contact + (motion.to.contact - motion.from.contact) * p
       };
       if (p === 1) hand.motion = null;
     }
@@ -150,7 +173,8 @@ function createScene(container) {
   }
 
   function moveTypingHand(hand, point, duration) {
-    if (hand.motion?.to.x === point.x && hand.motion?.to.y === point.y) return;
+    const target = hand.motion?.to;
+    if (target?.x === point.x && target.y === point.y && target.contact === point.contact) return;
     const distance = Math.hypot(point.x - hand.point.x, point.y - hand.point.y);
     if (reducedMotion.matches || distance === 0) {
       hand.motion = null;
@@ -195,8 +219,8 @@ function createScene(container) {
     const home = keyPoint(fKey);
     const dx = home.x - fullHomePoint.x;
     const dy = home.y - fullHomePoint.y;
-    leftHand.rest = { x: leftRest.x + dx, y: leftRest.y + dy };
-    rightHand.rest = { x: rightRest.x + dx, y: rightRest.y + dy };
+    leftHand.rest = { ...leftRest, x: leftRest.x + dx, y: leftRest.y + dy };
+    rightHand.rest = { ...rightRest, x: rightRest.x + dx, y: rightRest.y + dy };
     for (const hand of typingHands) moveTypingHand(hand, hand.rest, 125);
     poseHands();
   }
@@ -210,7 +234,7 @@ function createScene(container) {
     activeHand = mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
-    moveTypingHand(hand, point, keyReachTime);
+    moveTypingHand(hand, { ...point, contact: 1 }, keyReachTime);
 
     // Leave the key lit while the right hand is returning from the mouse.
     const reachTime = hand === rightHand ? Math.max(keyReachTime, mouseProgress * mouseTravelTime) : keyReachTime;
@@ -281,19 +305,43 @@ function createScene(container) {
   }
 
   const resize = () => {
-    const scale = Math.min(container.clientWidth / scene.offsetWidth, container.clientHeight / scene.offsetHeight);
-    scene.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+    const fit = Math.min(container.clientWidth / scene.offsetWidth, container.clientHeight / scene.offsetHeight);
+    scene.style.transform = 'translate(-50%, -50%) scale(' + fit * previewScale + ')';
   };
   new ResizeObserver(resize).observe(container);
   resize();
   poseHands();
 
-  function setDeviceImage(image, part, state) {
-    const url = state.custom.includes(part) ? 'pet-image://part/' + part + '?v=' + state.appearanceVersion : null;
+  function customImageUrl(part, state) {
+    return state.custom.includes(part) ? 'pet-image://part/' + part + '?v=' + state.appearanceVersion : null;
+  }
+
+  function setOptionalImage(image, url) {
     if (image.getAttribute('src') === url) return;
     image.hidden = true;
     if (url) image.src = url;
     else image.removeAttribute('src');
+  }
+
+  function updateBlink(state) {
+    const isCustom = state.custom.includes('head');
+    const frame = isCustom ? state.blinkFrame : defaultBlinkFrame;
+    if (!frame) {
+      setOptionalImage(blinkImage, null);
+      return;
+    }
+
+    // Align both images to the same contained head canvas before applying the mask.
+    const { width, height, top, bottom } = frame;
+    const fit = Math.min(headFrame.clientWidth / width, headFrame.clientHeight / height);
+    blinkImage.style.width = `${width * fit}px`;
+    blinkImage.style.height = `${height * fit}px`;
+    blinkImage.style.setProperty('--blink-top', `${100 * top / height}%`);
+    blinkImage.style.setProperty('--blink-bottom', `${100 * bottom / height}%`);
+    blinkImage.hidden = true;
+    setOptionalImage(blinkImage, isCustom
+      ? `pet-image://part/head-blink?v=${state.appearanceVersion}`
+      : '../assets/eye-blink.png');
   }
 
   return {
@@ -301,8 +349,12 @@ function createScene(container) {
     reset,
     appearance(state) {
       if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);
-      setDeviceImage(keyboardImage, 'keyboard-' + keyboardLayout, state);
-      setDeviceImage(mouseImage, 'mouse', state);
+      setOptionalImage(keyboardImage, customImageUrl('keyboard-' + keyboardLayout, state));
+      setOptionalImage(mouseImage, customImageUrl('mouse', state));
+      if (previewMaxScale && previewScale !== state.scale / previewMaxScale) {
+        previewScale = state.scale / previewMaxScale;
+        resize();
+      }
       const scale = state.characterScale / 100;
       if (figureScale !== scale) {
         figureScale = scale;
@@ -316,6 +368,7 @@ function createScene(container) {
         part.classList.toggle('custom', state.custom.includes(name));
         part.src = 'pet-image://part/' + name + '?v=' + version;
       }
+      updateBlink(state);
     }
   };
 }

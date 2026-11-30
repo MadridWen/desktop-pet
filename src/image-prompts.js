@@ -40,6 +40,13 @@ const devices = {
 };
 
 module.exports = function imagePrompt(part) {
+  if (part === 'head-closed') {
+    return [
+      '请在我附上的睁眼头部原图上做局部编辑，只修改双眼和眼皮，让双眼自然闭合。',
+      '保持原画布尺寸和头部位置。眼睛区域外的像素原样保留，包括头发、头饰、嘴巴、光影和透明背景。',
+      '只输出一张带真实透明背景的 PNG（带 Alpha 通道，12 MB 以内）。'
+    ].join('\n');
+  }
   const device = devices[part];
   const [label, size, pose] = device ?? compositions[part];
   const png = '只输出一张带真实透明背景的 PNG（带 Alpha 通道，12 MB 以内）。';
