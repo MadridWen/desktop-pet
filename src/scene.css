@@ -99,6 +99,25 @@
   transform: perspective(460px) rotateX(18deg) rotate(180deg);
   --function-row: 12px;
 }
+.keyboard-tkl .keyboard {
+  left: 102.5px;
+  width: 204px;
+  grid-template-columns: minmax(0, 15fr) minmax(0, 3fr);
+}
+.keyboard-tkl .keyboard-number-pad { display: none; }
+.device-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.keyboard:has(.device-image:not([hidden])) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.keyboard-bank, .keyboard-number-pad { position: relative; }
 .keyboard-bank {
   display: grid;
   grid-template-rows: var(--function-row) repeat(5, minmax(0, 1fr));
@@ -139,6 +158,12 @@
 }
 .key[data-key="44"] { background: #e8bdac; }
 .key[data-key="9"], .key[data-key="13"] { box-shadow: inset 0 -2px #704b6275; }
+.keyboard:has(.device-image:not([hidden])) .key {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: transparent;
+}
 .scene .keyboard .key.is-pressed {
   background: #fff0a6;
   border-color: #f4ba78;
@@ -192,6 +217,13 @@
   transition: transform .13s ease-out;
 }
 .mouse i { position: absolute; }
+.mouse .device-image { transform: rotate(180deg); }
+.mouse:has(.device-image:not([hidden])) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.mouse:has(:where(.device-image:not([hidden]))) i { opacity: 0; }
 .mouse-left, .mouse-right {
   bottom: 0;
   width: calc(50% - .6px);
@@ -213,7 +245,7 @@
 }
 .scene.click-primary .mouse-left, .scene.click-secondary .mouse-right,
 .scene.click-other .mouse-wheel, .scene.scroll-up .mouse-wheel,
-.scene.scroll-down .mouse-wheel { background: #ffdf9d; box-shadow: 0 0 8px #fbb972; }
+.scene.scroll-down .mouse-wheel { opacity: 1; background: #ffdf9d; box-shadow: 0 0 8px #fbb972; }
 .scene:is(.click-primary, .click-secondary, .click-other, .scroll-up, .scroll-down) .mouse {
   border-color: #ffd8a4;
   box-shadow: 0 2px 6px #ffd29e91, 0 3px 4px #130a12ad;

@@ -15,9 +15,10 @@ function createScene(container) {
           </div>
         </div>
         <div class="desk"></div>
-        <div class="keyboard"></div>
+        <div class="keyboard"><img class="device-image" alt="" hidden></div>
         <div class="mouse-track"></div>
         <div class="mouse">
+          <img class="device-image" alt="" hidden>
           <i class="mouse-left"></i><i class="mouse-right"></i><i class="mouse-wheel"></i>
         </div>
         <div class="arm keyboard-arm">
@@ -35,7 +36,13 @@ function createScene(container) {
   const scene = container.firstElementChild;
   const desk = scene.querySelector('.workstation');
   const mouse = scene.querySelector('.mouse');
-  const keys = createDeskKeyboard(scene.querySelector('.keyboard'));
+  const keyboard = scene.querySelector('.keyboard');
+  const keys = createDeskKeyboard(keyboard);
+  const keyboardImage = keyboard.querySelector('.device-image');
+  const mouseImage = mouse.querySelector('.device-image');
+  for (const image of [keyboardImage, mouseImage]) {
+    image.addEventListener('load', () => { image.hidden = !image.naturalWidth; });
+  }
   const clickClasses = ['click-primary', 'click-secondary', 'click-other'];
   const mousePulses = new Map();
   const [centerX, centerY] = getComputedStyle(scene.querySelector('.avatar-core'))
@@ -59,11 +66,18 @@ function createScene(container) {
     };
   }
 
+  function keyPoint(key) {
+    const bounds = key.getBoundingClientRect();
+    return toDeskPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  }
+
   const leftRest = { x: 254, y: 297 };
   const rightRest = { x: 211, y: 297 };
   const leftHand = { ...armAt('.keyboard-arm', 244, 301), point: leftRest, rest: leftRest };
   const rightHand = { ...armAt('.keyboard-right-arm', 177, 301), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
+  const fKey = keys.get(9);
+  const fullHomePoint = keyPoint(fKey);
   const mouseHand = armAt('.mouse-arm', 45, 306);
   const mouseBounds = mouse.getBoundingClientRect();
   const mouseRest = toDeskPoint(mouseBounds.x + mouseBounds.width / 2, mouseBounds.bottom);
@@ -76,6 +90,7 @@ function createScene(container) {
   let keyTimer, idleTimer, poseFrame, activeKey, activeHand, mouseTravel;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, version;
+  let keyboardLayout = 'full';
 
   function placeArm(arm, handX, handY) {
     const { element, shoulderX, shoulderY } = arm;
@@ -173,14 +188,26 @@ function createScene(container) {
     activeHand = null;
   }
 
+  function setKeyboardLayout(layout) {
+    clearKey();
+    keyboardLayout = layout;
+    scene.classList.toggle('keyboard-tkl', layout === 'tkl');
+    const home = keyPoint(fKey);
+    const dx = home.x - fullHomePoint.x;
+    const dy = home.y - fullHomePoint.y;
+    leftHand.rest = { x: leftRest.x + dx, y: leftRest.y + dy };
+    rightHand.rest = { x: rightRest.x + dx, y: rightRest.y + dy };
+    for (const hand of typingHands) moveTypingHand(hand, hand.rest, 125);
+    poseHands();
+  }
+
   function lightKey(key) {
     const previousHand = activeHand;
     clearKey();
     activeKey = key;
     key.classList.add('is-pressed');
-    const bounds = key.getBoundingClientRect();
-    const point = toDeskPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-    activeHand = mouseEngaged || point.x >= (leftRest.x + rightRest.x) / 2 ? leftHand : rightHand;
+    const point = keyPoint(key);
+    activeHand = mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
     moveTypingHand(hand, point, keyReachTime);
@@ -221,7 +248,7 @@ function createScene(container) {
     }
 
     const keycap = keys.get(key);
-    if (keycap) lightKey(keycap);
+    if (keycap?.offsetWidth) lightKey(keycap);
     const mousePulseDuration = mouseProgress < .55 ? 360 : 145;
     clickClasses.forEach((name, index) => {
       if (clicks & (1 << index)) pulseMouse(name, mousePulseDuration);
@@ -261,10 +288,21 @@ function createScene(container) {
   resize();
   poseHands();
 
+  function setDeviceImage(image, part, state) {
+    const url = state.custom.includes(part) ? 'pet-image://part/' + part + '?v=' + state.appearanceVersion : null;
+    if (image.getAttribute('src') === url) return;
+    image.hidden = true;
+    if (url) image.src = url;
+    else image.removeAttribute('src');
+  }
+
   return {
     animate,
     reset,
     appearance(state) {
+      if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);
+      setDeviceImage(keyboardImage, 'keyboard-' + keyboardLayout, state);
+      setDeviceImage(mouseImage, 'mouse', state);
       const scale = state.characterScale / 100;
       if (figureScale !== scale) {
         figureScale = scale;

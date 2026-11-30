@@ -18,7 +18,10 @@
         <h1>花影<span>桌宠</span></h1>
         <p>跟随你的鼠标和键盘，在桌面上一起工作。</p>
       </div>
-      <button id="show-pet" type="button" class="quiet">显示桌宠 ↗</button>
+      <div class="masthead-actions">
+        <button id="show-pet" type="button" class="quiet">显示桌宠 ↗</button>
+        <button id="quit" type="button" class="quiet">退出应用</button>
+      </div>
     </header>
 
     <div class="layout">
@@ -64,10 +67,20 @@
         </section>
 
         <section class="appearance">
-          <h2>外观</h2>
-          <p>可独立替换每个部件。推荐使用透明 PNG。</p>
+          <div class="appearance-title">
+            <h2>外观</h2>
+            <p id="feedback" role="status"></p>
+          </div>
+          <p>点击部件旁的「复制提示词」，粘贴到支持图片生成的 AI Agent，也可附上角色参考图。下载生成的透明 PNG 后，点击同一部件的「替换」直接导入。</p>
+          <div class="keyboard-layout">
+            <label for="keyboard-layout">键盘布局</label>
+            <select id="keyboard-layout" aria-describedby="keyboard-image-detail" disabled>
+              <option value="full">全尺寸（104 键）</option>
+              <option value="tkl">无数字小键盘（87 键）</option>
+            </select>
+          </div>
+          <p id="keyboard-image-detail">键盘和鼠标请使用正俯视图。两种键盘布局分别保存图片。</p>
           <div id="parts"></div>
-          <p id="feedback" role="status"></p>
         </section>
       </div>
     </div>

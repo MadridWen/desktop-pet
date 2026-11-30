@@ -1,12 +1,15 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, powerMonitor, protocol, screen, shell } =
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, powerMonitor, protocol, screen, shell } =
   require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const imagePrompt = require('./image-prompts');
 
-const parts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+const keyboardLayouts = ['full', 'tkl'];
+const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse'];
 const baseSize = [338, 388];
 const scales = [75, 100, 125, 150];
 const characterScales = [80, 90, 100, 110, 120];
@@ -42,6 +45,7 @@ function loadConfig() {
     clickThrough: saved?.clickThrough === true,
     scale: scales.includes(saved?.scale) ? saved.scale : 100,
     characterScale: characterScales.includes(saved?.characterScale) ? saved.characterScale : 100,
+    keyboardLayout: keyboardLayouts.includes(saved?.keyboardLayout) ? saved.keyboardLayout : 'full',
     position: Number.isInteger(position?.x) && Number.isInteger(position?.y) ? position : null
   };
 }
@@ -66,6 +70,7 @@ function state() {
     clickThrough: config.clickThrough,
     scale: config.scale,
     characterScale: config.characterScale,
+    keyboardLayout: config.keyboardLayout,
     status,
     platform: process.platform,
     custom: parts.filter((part) => fs.existsSync(partFile(part))),
@@ -307,7 +312,7 @@ function refreshTray() {
 }
 
 function changeOptions(options, requestPermission = false) {
-  const { enabled, clickThrough, scale, characterScale } = options || {};
+  const { enabled, clickThrough, scale, characterScale, keyboardLayout } = options || {};
   if (typeof enabled === 'boolean') config.enabled = enabled;
   if (typeof clickThrough === 'boolean') {
     config.clickThrough = clickThrough;
@@ -320,6 +325,7 @@ function changeOptions(options, requestPermission = false) {
     rememberPosition();
   }
   if (characterScales.includes(characterScale)) config.characterScale = characterScale;
+  if (keyboardLayouts.includes(keyboardLayout)) config.keyboardLayout = keyboardLayout;
   config.onboarded = true;
   saveConfig();
   if (typeof enabled === 'boolean') updateListening(requestPermission && enabled);
@@ -394,8 +400,9 @@ function startApp() {
     const file = partFile(part);
     const data = await fsp.readFile(file).catch((error) => {
       if (error.code !== 'ENOENT') console.error('Could not read appearance:', error.message);
-      return fsp.readFile(asset(part));
+      return characterParts.includes(part) ? fsp.readFile(asset(part)) : null;
     });
+    if (!data) return new Response(null, { status: 404 });
     return new Response(data, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   });
 
@@ -410,7 +417,12 @@ function startApp() {
 
   route('pet:get-state', () => [pet, settings], state);
   route('pet:open-settings', () => [pet], showSettings);
+  route('pet:quit', () => [settings], () => app.quit());
   route('pet:set-options', () => [settings], (options) => changeOptions(options, true));
+  route('pet:copy-image-prompt', () => [settings], (part) => {
+    if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
+    clipboard.writeText(imagePrompt(part));
+  });
   route('pet:change-image', () => [settings], (part) => parts.includes(part) ? selectImage(part) : {});
   route('pet:reset-image', () => [settings], async (part) => {
     if (!parts.includes(part)) return {};

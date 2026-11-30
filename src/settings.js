@@ -4,6 +4,8 @@ const api = window.deskPet;
 const { appearance, animate, reset } = createScene(document.querySelector('#preview'));
 const get = (id) => document.getElementById(id);
 const labels = [
+  ['keyboard', '键盘'],
+  ['mouse', '鼠标'],
   ['head', '头部'],
   ['body', '上半身'],
   ['keyboard-hand', '键盘左手'],
@@ -24,15 +26,20 @@ const statuses = {
 let latest;
 let importing = false;
 
-function report(error) {
-  get('feedback').textContent = error || '';
+function imagePart(part) {
+  return part === 'keyboard' ? 'keyboard-' + latest.keyboardLayout : part;
 }
 
-async function action(job) {
+function report(message) {
+  get('feedback').textContent = message;
+}
+
+async function action(job, success) {
   try {
     report('');
     const result = await job();
     if (result?.error) report(result.error);
+    else if (success) report(success);
   } catch (error) {
     console.error(error);
     report('操作未完成，请重试。');
@@ -54,27 +61,41 @@ for (const [part, label] of labels) {
   row.innerHTML = `
     <img class="thumb" alt="">
     <div class="part-info"><strong></strong><small></small></div>
-    <button type="button" class="quiet replace">替换</button>
-    <button type="button" class="quiet restore">恢复</button>`;
+    <button type="button" class="quiet copy-prompt" disabled>复制提示词</button>
+    <button type="button" class="quiet replace" disabled>替换</button>
+    <button type="button" class="quiet restore" hidden>恢复</button>`;
   row.querySelector('strong').textContent = label;
+  const copy = row.querySelector('.copy-prompt');
   const replace = row.querySelector('.replace');
   const restore = row.querySelector('.restore');
+  copy.setAttribute('aria-label', `复制提示词（${label}）`);
   replace.setAttribute('aria-label', '替换' + label);
   restore.setAttribute('aria-label', '恢复默认' + label);
-  replace.addEventListener('click', () => changeImage(part));
-  restore.addEventListener('click', () => action(() => api.resetImage(part)));
-  rows.set(part, { image: row.querySelector('img'), detail: row.querySelector('small'), replace, restore });
+  copy.addEventListener('click', () =>
+    action(() => api.copyImagePrompt(imagePart(part)), `已复制${label}提示词到剪贴板。`));
+  replace.addEventListener('click', () => changeImage(imagePart(part)));
+  restore.addEventListener('click', () => action(() => api.resetImage(imagePart(part))));
+  rows.set(part, { image: row.querySelector('img'), detail: row.querySelector('small'), copy, replace, restore });
   get('parts').append(row);
 }
 
 function renderParts() {
+  get('quit').disabled = importing;
+  get('keyboard-layout').disabled = !latest || importing;
   if (!latest) return;
   for (const [part, row] of rows) {
-    const custom = latest.custom.includes(part);
-    const url = 'pet-image://part/' + part + '?v=' + latest.appearanceVersion;
-    if (row.image.src !== url) row.image.src = url;
+    const name = imagePart(part);
+    const custom = latest.custom.includes(name);
+    row.image.hidden = (part === 'keyboard' || part === 'mouse') && !custom;
+    if (row.image.hidden) {
+      row.image.removeAttribute('src');
+    } else {
+      const url = 'pet-image://part/' + name + '?v=' + latest.appearanceVersion;
+      if (row.image.src !== url) row.image.src = url;
+    }
     row.detail.textContent = custom ? '自定义图片' : '默认素材';
     row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || (part === 'keyboard-hand' && custom));
+    row.copy.disabled = importing;
     row.replace.disabled = importing;
     row.restore.hidden = !custom;
     row.restore.disabled = importing;
@@ -96,13 +117,17 @@ function update(state) {
   get('check-permission').hidden = !retry;
   get('scale').value = state.scale;
   get('character-scale').value = state.characterScale;
+  get('keyboard-layout').value = state.keyboardLayout;
   get('click-through').checked = state.clickThrough;
 }
 
 get('show-pet').addEventListener('click', () => action(api.showPet));
+get('quit').addEventListener('click', () => action(api.quit));
 get('scale').addEventListener('change', (event) => action(() => api.setOptions({ scale: Number(event.target.value) })));
 get('character-scale').addEventListener('change', (event) =>
   action(() => api.setOptions({ characterScale: Number(event.target.value) })));
+get('keyboard-layout').addEventListener('change', (event) =>
+  action(() => api.setOptions({ keyboardLayout: event.target.value })));
 get('click-through').addEventListener('change', (event) => action(() => api.setOptions({ clickThrough: event.target.checked })));
 get('reset-position').addEventListener('click', () => action(api.resetPosition));
 get('open-permission').addEventListener('click', () => action(api.permissionSettings));
