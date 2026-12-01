@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('deskPet', Object.freeze({
   getState: () => ipcRenderer.invoke('pet:get-state'),
   onState: (callback) => listen('pet:state', callback),
   onSceneActive,
+  onCoverEyes: (callback) => listen('pet:cover-eyes', callback),
   onDozing: (callback) => listen('pet:dozing', callback),
   onActivity: (callback) => listen('pet:activity', callback),
   onReset: (callback) => listen('pet:reset', callback),

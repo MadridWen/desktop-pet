@@ -5,19 +5,22 @@
 
 namespace input {
 constexpr uint32_t anonymous_press = 256;  // Physical USB usages fit in one byte.
+constexpr uint32_t password_press = 257;
 std::mutex key_mutex;
 uint32_t pending_key = 0;
 std::atomic<uint32_t> privacy_generation{0};
 std::atomic<uint64_t> last_privacy_change{0};
 
-bool HideAtCapture(uint32_t generation, uint64_t event_ms) {
-  return (generation & 1) || event_ms <= last_privacy_change.load();
+bool PredatesPrivacyChange(uint64_t event_ms) {
+  return event_ms <= last_privacy_change.load();
 }
 
-void RecordKey(uint8_t key, uint32_t generation, bool protected_field) {
+void RecordKey(uint8_t key, uint32_t generation, KeyField field) {
   std::lock_guard<std::mutex> lock(key_mutex);
   const auto current = privacy_generation.load();
-  pending_key = protected_field || (current & 1) || generation != current ? anonymous_press : key;
+  if (generation != current || field == KeyField::Unknown) pending_key = anonymous_press;
+  else if (field == KeyField::Password) pending_key = password_press;
+  else pending_key = key;
 }
 std::atomic<uint32_t> clicks{0};
 std::atomic<uint32_t> scroll{0};
@@ -40,8 +43,9 @@ napi_value Read(napi_env env, napi_callback_info) {
     key = input::pending_key;
     input::pending_key = 0;
   }
-  SetNumber(env, result, "key", key == input::anonymous_press ? 0 : key);
-  SetNumber(env, result, "typing", key == input::anonymous_press ? 1 : 0);
+  SetNumber(env, result, "key", key >= input::anonymous_press ? 0 : key);
+  SetNumber(env, result, "typing", key >= input::anonymous_press ? 1 : 0);
+  SetNumber(env, result, "password", key == input::password_press ? 1 : 0);
   SetNumber(env, result, "clicks", input::clicks.exchange(0));
   SetNumber(env, result, "scroll", input::scroll.exchange(0));
   SetNumber(env, result, "active", input::active.load() ? 1 : 0);
@@ -94,6 +98,9 @@ napi_value Init(napi_env env, napi_value exports) {
   const napi_property_descriptor methods[] = {
       {"hasPermission", nullptr, Run<input::HasPermission>, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"requestPermission", nullptr, Run<input::RequestPermission>, nullptr, nullptr, nullptr, napi_default, nullptr},
+#ifdef __APPLE__
+      {"secureInputActive", nullptr, Run<input::SecureInputActive>, nullptr, nullptr, nullptr, napi_default, nullptr},
+#endif
       {"setPrivacy", nullptr, SetPrivacy, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"start", nullptr, Run<input::Start>, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},

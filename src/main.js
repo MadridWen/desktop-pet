@@ -18,6 +18,7 @@ const isPetScale = (value) => Number.isInteger(value) && value >= 10 && value <=
 const dozeDelay = 30_000;
 const idleCursorInterval = 96;
 const activeCursorWindow = 500;
+const passwordPoseHold = 900;
 const entry = (file) => path.join(__dirname, file);
 const asset = (name) => path.join(__dirname, '..', 'assets', name + '.png');
 const nativePath = app.isPackaged
@@ -28,6 +29,7 @@ let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, la
 let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
 let editingAppearance = false;
 let dozeTimer, lastActivityAt, dozing = false;
+let eyesCovered = false, coverUntil = 0, secureInput = false, nextSecureCheck = 0;
 let petReady = false;
 let petRequested = false;
 let choosing = false;
@@ -157,6 +159,7 @@ function state() {
     outfitId: config.outfitId,
     outfits: config.outfits.map(({ id, name }) => ({ id, name })),
     privacyInput: config.privacyInput,
+    eyesCovered,
     dozing,
     status,
     platform: process.platform,
@@ -208,12 +211,25 @@ function setDozing(value) {
   send(settings, 'pet:dozing', value);
 }
 
+function setEyesCovered(value) {
+  if (eyesCovered === value) return;
+  eyesCovered = value;
+  send(pet, 'pet:cover-eyes', value);
+  send(settings, 'pet:cover-eyes', value);
+}
+
+function resetPrivacyPose() {
+  coverUntil = nextSecureCheck = 0;
+  secureInput = false;
+  setEyesCovered(false);
+}
+
 function checkDoze() {
   const remaining = dozeDelay - (performance.now() - lastActivityAt);
   if (remaining > 0) dozeTimer = setTimeout(checkDoze, Math.ceil(remaining));
   else {
     dozeTimer = null;
-    setDozing(true);
+    if (!eyesCovered) setDozing(true);
   }
 }
 
@@ -244,7 +260,20 @@ function poll() {
     nextCursorSample = now + (now - lastPointerUse < activeCursorWindow ? 0 : idleCursorInterval);
   }
 
-  const typing = Boolean(activity.typing || (config.privacyInput && activity.key));
+  const previouslySecure = secureInput;
+  if (config.privacyInput && process.platform === 'darwin' && now >= nextSecureCheck) {
+    // Secure Event Input can suppress every key event, including the first one.
+    secureInput = input.secureInputActive();
+    nextSecureCheck = now + idleCursorInterval;
+  }
+  if (activity.password && config.privacyInput) coverUntil = now + passwordPoseHold;
+  else if ((activity.key && !activity.typing) || (previouslySecure && !secureInput)) coverUntil = 0;
+  const cover = config.privacyInput && (secureInput || now < coverUntil);
+  if (cover !== eyesCovered) {
+    setEyesCovered(cover);
+    noteActivity();
+  }
+  const typing = Boolean(activity.typing || activity.password || (secureInput && activity.key));
   const key = typing ? 0 : activity.key;
   if (!moved && !pointerAction && !key && !typing) return;
   const packet = { key, typing, clicks: activity.clicks, scroll: activity.scroll, moved: Boolean(moved) };
@@ -266,6 +295,7 @@ function poll() {
 }
 
 function stopListening() {
+  resetPrivacyPose();
   clearTimeout(dozeTimer);
   dozeTimer = null;
   setDozing(false);
@@ -545,6 +575,7 @@ function changeOptions(options, requestPermission = false) {
   if (typeof privacyInput === 'boolean' && config.privacyInput !== privacyInput) {
     input?.setPrivacy(privacyInput);
     config.privacyInput = privacyInput;
+    resetPrivacyPose();
     send(pet, 'pet:reset');
     send(settings, 'pet:reset');
   }

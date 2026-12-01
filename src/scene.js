@@ -6,7 +6,10 @@ const defaultBlinkFrame = { width: 400, height: 448, top: 224, bottom: 282 };
 function createScene(container, previewMaxScale) {
   function armMarkup(pose, part) {
     const image = `<img class="part ${part}" data-part="${part}" alt="">`;
-    return `<div class="arm ${pose}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div></div>`;
+    const folded = part === 'mouse-hand' ? '' : `<div class="folded-arm">
+      <div class="arm-section folded-upper">${image}</div><div class="arm-section folded-forearm">${image}</div>
+    </div>`;
+    return `<div class="arm ${pose}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div>${folded}</div>`;
   }
 
   container.innerHTML = `
@@ -374,7 +377,7 @@ function createScene(container, previewMaxScale) {
     clearKey();
     activeKey = key;
     key?.classList.add('is-pressed');
-    // Anonymous typing always taps the same spot, independent of the physical key.
+    // An unclassified or anonymized press never points at the physical key.
     const point = key ? keyPoint(key) : { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
     if (followKey) lookAt(key ? Math.max(-.72, Math.min(.72, (point.x - centerX) / 148)) : 0, .72);
     activeHand = !key || mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
@@ -403,7 +406,7 @@ function createScene(container, previewMaxScale) {
   }
 
   function animate({ key, typing, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
-    if (!sceneActive) return;
+    if (!sceneActive || scene.classList.contains('covering-eyes')) return;
     const pointerUsed = moved || clicks || scroll;
     if (pointerUsed) {
       mouseX = x * 4.5;
@@ -511,17 +514,50 @@ function createScene(container, previewMaxScale) {
       : '../assets/eye-blink.png');
   }
 
+  function positionCoveringArms(state) {
+    const imported = state.custom.includes('head') || state.characterPreset === 'red-butterfly';
+    const frame = imported ? state.blinkFrame : defaultBlinkFrame;
+    let eyeY = headFrame.offsetHeight * .68;
+    if (frame) {
+      const fit = Math.min(headFrame.offsetWidth / frame.width, headFrame.offsetHeight / frame.height);
+      eyeY = headFrame.offsetHeight - (frame.height - (frame.top + frame.bottom) / 2) * fit;
+    }
+    for (const hand of typingHands) {
+      const side = hand === leftHand ? 1 : -1;
+      const rig = hand.image.classList.contains('custom') ? hand.imported : hand.painted;
+      // Map the painted upper arm and forearm separately so the elbow can fold
+      // below the shoulder while the palm lies over the eye on the same side.
+      const ex = rig.elbowX - hand.pivotX, ey = 46 - hand.pivotY;
+      const elbowX = side * 11, elbowY = 33;
+      const tipX = headFrame.offsetLeft + headFrame.offsetWidth / 2 + side * 15 - hand.shoulderX;
+      const tipY = headFrame.offsetTop + eyeY - 19 - hand.shoulderY;
+      const upper = sleeveBone(0, 0, ex, ey, 0, 0, elbowX, elbowY);
+      const lower = sleeveBone(ex, ey, rig.tipX - hand.pivotX, rig.tipY - hand.pivotY,
+        elbowX, elbowY, tipX, tipY);
+      hand.element.querySelector('.folded-upper').style.transform = `matrix(${upper})`;
+      hand.element.querySelector('.folded-forearm').style.transform = `matrix(${lower})`;
+    }
+  }
+
+  function setCoverEyes(value) {
+    if (scene.classList.contains('covering-eyes') === value) return;
+    if (value) reset();
+    scene.classList.toggle('covering-eyes', value);
+  }
+
   function setDozing(dozing) {
     scene.classList.toggle('dozing', dozing);
   }
 
   return {
     setDozing,
+    setCoverEyes,
     animate,
     reset,
     setActive,
     appearance(state) {
       setDozing(state.dozing);
+      setCoverEyes(state.eyesCovered);
       if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);
       setOptionalImage(keyboardImage, customImageUrl('keyboard-' + keyboardLayout, state));
       setOptionalImage(mouseImage, customImageUrl('mouse', state));
@@ -556,6 +592,7 @@ function createScene(container, previewMaxScale) {
       }
       poseHands();
       updateBlink(state);
+      positionCoveringArms(state);
     }
   };
 }

@@ -39,23 +39,27 @@ HWND FocusIn(HWND foreground) {
   return info.hwndFocus;
 }
 
-bool IsProtected(const KeySample& key, IUIAutomation* automation, IUIAutomationCacheRequest* cache) {
-  if (!key.focus || key.foreground != GetForegroundWindow() || key.focus != FocusIn(key.foreground)) return true;
+input::KeyField ClassifyField(const KeySample& key, IUIAutomation* automation, IUIAutomationCacheRequest* cache) {
+  using input::KeyField;
+  if (!key.focus || key.foreground != GetForegroundWindow() || key.focus != FocusIn(key.foreground)) return KeyField::Unknown;
   wchar_t window_class[32]{};
   GetClassNameW(key.focus, window_class, 32);
   if (_wcsicmp(window_class, L"Edit") == 0 || _wcsnicmp(window_class, L"RichEdit", 8) == 0) {
-    if (GetWindowLongPtrW(key.focus, GWL_STYLE) & ES_PASSWORD) return true;
+    if (GetWindowLongPtrW(key.focus, GWL_STYLE) & ES_PASSWORD) return KeyField::Password;
   }
-  if (!automation || !cache) return true;
+  if (!automation || !cache) return KeyField::Unknown;
   Microsoft::WRL::ComPtr<IUIAutomationElement> element;
-  if (FAILED(automation->GetFocusedElementBuildCache(cache, &element)) || !element) return true;
+  if (FAILED(automation->GetFocusedElementBuildCache(cache, &element)) || !element) return KeyField::Unknown;
   VARIANT value;
   VariantInit(&value);
-  // UIA defines false as the default for controls without password semantics.
   const HRESULT result = element->GetCachedPropertyValue(UIA_IsPasswordPropertyId, &value);
-  const bool protected_field = FAILED(result) || value.vt != VT_BOOL || value.boolVal != VARIANT_FALSE;
+  KeyField field = KeyField::Unknown;
+  if (SUCCEEDED(result) && value.vt == VT_BOOL) {
+    field = value.boolVal == VARIANT_FALSE ? KeyField::Normal : KeyField::Password;
+  }
   VariantClear(&value);
-  return protected_field || key.foreground != GetForegroundWindow() || key.focus != FocusIn(key.foreground);
+  if (key.foreground != GetForegroundWindow() || key.focus != FocusIn(key.foreground)) return KeyField::Unknown;
+  return field;
 }
 
 void ClassifyKeys() {
@@ -79,10 +83,12 @@ void ClassifyKeys() {
         key = latest_key;
         latest_key = {};
       }
-      // If focus may have moved since capture, publish only the generic tap.
-      const bool hidden = (key.generation & 1) || key.generation != input::privacy_generation.load() ||
-                          GetTickCount() - key.time > 120 || IsProtected(key, automation.Get(), cache.Get());
-      input::RecordKey(key.key, key.generation, hidden || GetTickCount() - key.time > 120);
+      auto field = input::KeyField::Unknown;
+      if (key.generation == input::privacy_generation.load() && GetTickCount() - key.time <= 120) {
+        field = ClassifyField(key, automation.Get(), cache.Get());
+      }
+      if (GetTickCount() - key.time > 120) field = input::KeyField::Unknown;
+      input::RecordKey(key.key, key.generation, field);
     }
   }
   if (SUCCEEDED(com)) CoUninitialize();
@@ -109,9 +115,9 @@ void ReadInput(HRAWINPUT handle) {
     const auto time = static_cast<DWORD>(GetMessageTime());
     const auto now = GetTickCount64();
     const auto age = static_cast<DWORD>(now) - time;
-    if (input::HideAtCapture(generation, now - age)) {
+    if (input::PredatesPrivacyChange(now - age)) {
       if (!(data.data.keyboard.Flags & RI_KEY_BREAK) && data.data.keyboard.VKey != 0xff) {
-        input::RecordKey(0, generation, true);
+        input::RecordKey(0, generation, input::KeyField::Unknown);
       }
       return;
     }

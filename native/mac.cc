@@ -47,13 +47,16 @@ CGEventRef ReadInput(CGEventTapProxy, CGEventType type, CGEventRef event, void* 
     case kCGEventFlagsChanged: {
       const auto generation = input::privacy_generation.load();
       const uint64_t event_ms = CGEventGetTimestamp(event) / 1000000;
-      if (input::HideAtCapture(generation, event_ms) || IsSecureEventInputEnabled()) {
-        if (type == kCGEventKeyDown) input::RecordKey(0, generation, true);
+      const bool secure = input::SecureInputActive();
+      if (secure || input::PredatesPrivacyChange(event_ms)) {
+        if (type == kCGEventKeyDown) {
+          input::RecordKey(0, generation, secure ? input::KeyField::Password : input::KeyField::Unknown);
+        }
         break;
       }
       const auto key = input::MacKey(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode));
       if (key && (type == kCGEventKeyDown || ModifierPressed(key, CGEventGetFlags(event)))) {
-        input::RecordKey(key, generation, false);
+        input::RecordKey(key, generation, input::KeyField::Normal);
       }
       break;
     }
@@ -112,6 +115,7 @@ void Run() {
 
 namespace input {
 uint64_t EventClockMillis() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000; }
+bool SecureInputActive() { return IsSecureEventInputEnabled(); }
 bool HasPermission() { return CGPreflightListenEventAccess(); }
 bool RequestPermission() { return CGRequestListenEventAccess(); }
 

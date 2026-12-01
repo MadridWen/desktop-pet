@@ -2,7 +2,7 @@
 
 const api = window.deskPet;
 const get = (id) => document.getElementById(id);
-const { appearance, animate, reset, setActive, setDozing } = createScene(get('preview'), Number(get('scale').max));
+const { appearance, animate, reset, setActive, setDozing, setCoverEyes } = createScene(get('preview'), Number(get('scale').max));
 const labels = [
   ['keyboard', '键盘'],
   ['mouse', '鼠标'],
@@ -267,6 +267,7 @@ get('toggle').addEventListener('click', () => action(() => api.setOptions({ enab
 api.onState(update);
 api.onSceneActive(setActive).catch(error => console.error('Could not read preview visibility:', error));
 api.onDozing(setDozing);
+api.onCoverEyes(setCoverEyes);
 api.onActivity(animate);
 api.onReset(reset);
 api.getState().then(update).catch(error => {
