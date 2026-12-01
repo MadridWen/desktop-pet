@@ -12,10 +12,12 @@
   <link rel="stylesheet" href="calibration.css">
   <link rel="stylesheet" href="import-review.css">
   <link rel="stylesheet" href="sheet-import.css">
+  <link rel="stylesheet" href="placement-editor.css">
   <script defer src="part-guides.js"></script>
   <script defer src="keyboard.js"></script>
   <script defer src="image-templates.js"></script>
   <script defer src="arm-mesh.js"></script>
+  <script defer src="placement.js"></script>
   <script defer src="scene.js"></script>
   <script defer src="calibration.js"></script>
   <script defer src="calibration-editor.js"></script>
@@ -25,6 +27,7 @@
   <script defer src="sheet-layout.js"></script>
   <script defer src="sheet-template.js"></script>
   <script defer src="sheet-import-ui.js"></script>
+  <script defer src="placement-editor.js"></script>
   <script defer src="settings.js"></script>
 </head>
 <body>
@@ -112,6 +115,7 @@
               <button type="submit" class="outlined" disabled>另存当前造型</button>
             </form>
             <div class="outfit-pack-actions">
+              <button id="placement-open" type="button" class="outlined" disabled>微调部件位置</button>
               <button id="import-outfit-pack" type="button" class="outlined" disabled>导入造型包</button>
               <button id="export-outfit-pack" type="button" class="outlined" disabled>导出造型包</button>
             </div>
@@ -180,6 +184,42 @@
     </div>
     <p id="feedback" role="status"></p>
   </main>
+  <dialog id="placement-editor" aria-labelledby="placement-title">
+    <header class="placement-header">
+      <h2 id="placement-title">微调部件位置</h2>
+      <p id="placement-outfit" class="detail"></p>
+    </header>
+    <div class="placement-panes">
+      <div id="placement-stage" tabindex="0" role="group" aria-label="部件位置预览" aria-describedby="placement-help">
+        <div id="placement-scene"></div>
+        <div id="placement-selection" aria-hidden="true"></div>
+      </div>
+      <div class="placement-controls">
+        <label for="placement-part">编辑部件</label>
+        <select id="placement-part"></select>
+        <p id="placement-scope" class="detail"></p>
+        <fieldset class="placement-offsets">
+          <legend>偏移量（px）</legend>
+          <label>横向 <input type="number" id="placement-x" step="1"></label>
+          <label>纵向 <input type="number" id="placement-y" step="1"></label>
+        </fieldset>
+        <button type="button" class="quiet" id="placement-reset">重置当前部件</button>
+        <label for="placement-pose">预览姿势</label>
+        <select id="placement-pose">
+          <option value="typing">打字</option>
+          <option value="mouse">握鼠标</option>
+        </select>
+        <label class="placement-option"><input type="checkbox" id="placement-blink"> 闭眼</label>
+        <label class="placement-option"><input type="checkbox" id="placement-zoom"> 放大局部</label>
+      </div>
+    </div>
+    <p id="placement-help" class="detail">拖动预览中的部件。重叠时先从列表选择，再拖动。点击预览后可用方向键移动 1 px，按住 Shift 移动 10 px。</p>
+    <p id="placement-message" role="status"></p>
+    <div class="placement-actions">
+      <button type="button" class="outlined" id="placement-cancel">取消</button>
+      <button type="button" class="primary" id="placement-save">保存位置</button>
+    </div>
+  </dialog>
   <dialog id="image-review" aria-labelledby="image-review-title">
     <h2 id="image-review-title">导入预览</h2>
     <p id="image-review-file" class="detail"></p>

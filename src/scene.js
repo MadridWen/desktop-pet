@@ -9,7 +9,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const folded = part === 'mouse-hand' ? '' : `<div class="folded-arm">
       <div class="arm-section folded-upper">${image}</div><div class="arm-section folded-forearm">${image}</div>
     </div>`;
-    return `<div class="arm ${pose}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div>${folded}</div>`;
+    return `<div class="arm ${pose}" data-placement-part="${part}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div>${folded}</div>`;
   }
 
   container.innerHTML = `
@@ -17,10 +17,10 @@ function createScene(container, previewMaxScale, imageUrl) {
       <div class="workstation">
         <div class="desk-shadow"></div>
         <div class="avatar-core avatar-body">
-          <img class="part body" data-part="body" alt="">
+          <img class="part body" data-part="body" data-placement-part="body" alt="">
         </div>
         <div class="avatar-core avatar-head">
-          <div class="head-frame">
+          <div class="head-frame" data-placement-part="head">
             <img class="part head" data-part="head" alt="">
             <div class="default-details" hidden>
               <span class="gaze-eye gaze-left"><span></span></span>
@@ -31,9 +31,9 @@ function createScene(container, previewMaxScale, imageUrl) {
           </div>
         </div>
         <div class="desk"></div>
-        <div class="keyboard"><img class="device-image" alt="" hidden></div>
+        <div class="keyboard" data-placement-part="keyboard-full"><img class="device-image" alt="" hidden></div>
         <div class="mouse-track"></div>
-        <div class="mouse">
+        <div class="mouse" data-placement-part="mouse">
           <img class="device-image" alt="" hidden>
           <i class="mouse-left"></i><i class="mouse-right"></i><i class="mouse-wheel"></i>
         </div>
@@ -54,6 +54,12 @@ function createScene(container, previewMaxScale, imageUrl) {
   const mouseImage = mouse.querySelector('.device-image');
   const headFrame = scene.querySelector('.head-frame');
   const headImage = headFrame.querySelector('.head');
+  const placementParts = [...scene.querySelectorAll('[data-placement-part]')].map(element => element.dataset.placementPart);
+  placementParts.push('keyboard-tkl');
+  const origin = { x: 0, y: 0 };
+  const offsets = {};
+  let keyboardLayout = 'full', appearanceState;
+  const offsetFor = part => offsets[part] ?? origin;
   const defaultDetails = headFrame.querySelector('.default-details');
   const blinkImage = headFrame.querySelector('.eye-blink');
   for (const image of [keyboardImage, mouseImage]) {
@@ -99,7 +105,10 @@ function createScene(container, previewMaxScale, imageUrl) {
 
   function keyPoint(key) {
     const bounds = key.getBoundingClientRect();
-    return toDeskPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    const point = toDeskPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    // Cache key/hand motion in keyboard-local coordinates, even when the keyboard has been moved.
+    const offset = offsetFor('keyboard-' + keyboardLayout);
+    return { x: point.x - offset.x, y: point.y - offset.y };
   }
 
   const homePoint = id => ({ ...keyPoint(keys.get(id)), contact: 0 });
@@ -129,7 +138,6 @@ function createScene(container, previewMaxScale, imageUrl) {
   let sceneActive = false;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
-  let keyboardLayout = 'full';
   let lookTime;
   let lookTargetX = 0, lookTargetY = 0;
   let eyeX = 0, eyeY = 0, headX = 0, headY = 0, charmAngle = 0, charmVelocity = 0;
@@ -243,19 +251,22 @@ function createScene(container, previewMaxScale, imageUrl) {
 
   function poseHands() {
     const p = mouseProgress;
-    const gripX = mouseRest.x + mouseX, gripY = mouseRest.y + mouseY;
+    const mouseOffset = offsetFor('mouse'), keyOffset = offsetFor('keyboard-' + keyboardLayout);
+    const gripX = mouseRest.x + mouseOffset.x + mouseX, gripY = mouseRest.y + mouseOffset.y + mouseY;
     // A miniature character travels with the active hand instead of stretching
     // across a full-size desk. Blend the pivot as each finger lifts or settles.
     const smallerBy = Math.max(0, 1 - figureScale);
     const left = leftHand.point, right = rightHand.point;
     const weight = (1 - p) / Math.max(1, left.contact + right.contact);
     for (const [axis, center, grip] of [['x', centerX, gripX], ['y', centerY, gripY]]) {
-      const onKeys = (left[axis] - center) * left.contact + (right[axis] - center) * right.contact;
+      const onKeys = (left[axis] + keyOffset[axis] - center) * left.contact +
+        (right[axis] + keyOffset[axis] - center) * right.contact;
       scene.style.setProperty('--follow-' + axis, `${smallerBy * (onKeys * weight + (grip - center) * p)}px`);
     }
     if (!reducedMotion.matches) {
       const keyWeight = Math.max(1, left.contact + right.contact);
-      const keyReach = ((left.x - centerX) * left.contact + (right.x - centerX) * right.contact) / keyWeight;
+      const keyReach = ((left.x + keyOffset.x - centerX) * left.contact +
+        (right.x + keyOffset.x - centerX) * right.contact) / keyWeight;
       const press = clickClasses.some(name => scene.classList.contains(name)) ? .28 : 0;
       const mouseLean = (gripX - centerX) * .021 + mouseX * .12 - press;
       const degrees = Math.max(-3.6, Math.min(3.6, keyReach * .026 * (1 - p) + mouseLean * p));
@@ -265,11 +276,11 @@ function createScene(container, previewMaxScale, imageUrl) {
         requestPoseFrame();
       }
     }
-    placeArm(leftHand, handTarget(leftHand, left.x, left.y, left.contact));
+    placeArm(leftHand, handTarget(leftHand, left.x + keyOffset.x, left.y + keyOffset.y, left.contact));
 
     // Both right-hand poses share one shoulder and travel along one wrist path.
-    const x = right.x + (gripX - right.x) * p;
-    const y = right.y + (gripY - right.y) * p - Math.sin(Math.PI * p) * 16;
+    const x = (right.x + keyOffset.x) * (1 - p) + gripX * p;
+    const y = (right.y + keyOffset.y) * (1 - p) + gripY * p - Math.sin(Math.PI * p) * 16;
     const contact = right.contact * (1 - p) + p;
     const typing = handTarget(rightHand, x, y, contact);
     const gripping = handTarget(mouseHand, x, y, contact);
@@ -365,6 +376,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   function setKeyboardLayout(layout) {
     clearKey();
     keyboardLayout = layout;
+    keyboard.dataset.placementPart = 'keyboard-' + layout;
     scene.classList.toggle('keyboard-tkl', layout === 'tkl');
     leftHand.rest = homePoint(9);
     rightHand.rest = homePoint(13);
@@ -379,7 +391,10 @@ function createScene(container, previewMaxScale, imageUrl) {
     key?.classList.add('is-pressed');
     // An unclassified or anonymized press never points at the physical key.
     const point = key ? keyPoint(key) : { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
-    if (followKey) lookAt(key ? Math.max(-.72, Math.min(.72, (point.x - centerX) / 148)) : 0, .72);
+    if (followKey) {
+      const targetX = point.x + offsetFor('keyboard-' + keyboardLayout).x;
+      lookAt(key ? Math.max(-.72, Math.min(.72, (targetX - centerX) / 148)) : 0, .72);
+    }
     activeHand = !key || mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
@@ -489,6 +504,31 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (!active) reset();
   }
 
+  function setPlacementPose(pose) {
+    setActive(false);
+    setDozing(false);
+    setCoverEyes(false);
+    mouseEngaged = pose === 'mouse';
+    mouseProgress = mouseEngaged ? 1 : 0;
+    poseHands();
+  }
+
+  function setPlacements(placements) {
+    let changed = false;
+    for (const part of placementParts) {
+      const previous = offsetFor(part), next = placements?.[part] ?? origin;
+      if (previous.x === next.x && previous.y === next.y) continue;
+      offsets[part] = { x: next.x, y: next.y };
+      scene.style.setProperty('--place-' + part + '-x', next.x + 'px');
+      scene.style.setProperty('--place-' + part + '-y', next.y + 'px');
+      changed = true;
+    }
+    if (changed) {
+      poseHands();
+      if (appearanceState) positionCoveringArms(appearanceState);
+    }
+  }
+
   const resize = () => {
     const fit = Math.min(container.clientWidth / scene.offsetWidth, container.clientHeight / scene.offsetHeight);
     scene.style.transform = 'translate(-50%, -50%) scale(' + fit * previewScale + ')';
@@ -552,8 +592,9 @@ function createScene(container, previewMaxScale, imageUrl) {
       // below the shoulder while the palm lies over the eye on the same side.
       const ex = rig.elbowX - hand.pivotX, ey = 46 - hand.pivotY;
       const elbowX = side * 11, elbowY = 33;
-      const tipX = headFrame.offsetLeft + headFrame.offsetWidth / 2 + side * 15 - hand.shoulderX;
-      const tipY = headFrame.offsetTop + eyeY - 19 - hand.shoulderY;
+      const offset = offsetFor(hand.element.dataset.placementPart);
+      const tipX = headFrame.offsetLeft + headFrame.offsetWidth / 2 + side * 15 - hand.shoulderX - offset.x;
+      const tipY = headFrame.offsetTop + eyeY - 19 - hand.shoulderY - offset.y;
       const upper = sleeveBone(0, 0, ex, ey, 0, 0, elbowX, elbowY);
       const lower = sleeveBone(ex, ey, rig.tipX - hand.pivotX, rig.tipY - hand.pivotY,
         elbowX, elbowY, tipX, tipY);
@@ -585,7 +626,11 @@ function createScene(container, previewMaxScale, imageUrl) {
     animate,
     reset,
     setActive,
+    setPlacements,
+    setPlacementPose,
     appearance(state) {
+      appearanceState = state;
+      setPlacements(state.placements);
       setDozing(state.dozing);
       setCoverEyes(state.eyesCovered);
       if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);

@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('deskPet', Object.freeze({
   cancelImage: (id) => ipcRenderer.invoke('pet:cancel-image', id),
   changeImage: (part) => ipcRenderer.invoke('pet:change-image', part),
   saveOutfit: (name) => ipcRenderer.invoke('pet:save-outfit', name),
+  savePlacements: (version, placements) => ipcRenderer.invoke('pet:save-placements', version, placements),
   switchOutfit: (id) => ipcRenderer.invoke('pet:switch-outfit', id),
   exportOutfitPack: () => ipcRenderer.invoke('pet:export-outfit-pack'),
   beginSheetImport: () => ipcRenderer.invoke('pet:begin-sheet-import'),

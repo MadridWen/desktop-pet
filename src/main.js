@@ -12,6 +12,7 @@ const { maxSheetBytes, prepareSheet, previewSheet } = require('./sheet-import');
 const sheetLayout = require('./sheet-layout');
 const characterTemplate = require('./character-template');
 const calibration = require('./calibration');
+const placement = require('./placement');
 const partGuides = require('./part-guides');
 const { decodeImportImage, maxImageBytes, inspectEyePair, cropEyePair } = require('./image-import');
 const createBlinkOverlay = require('./blink-overlay');
@@ -78,6 +79,7 @@ function loadConfig() {
     ...loadOutfits(saved),
     deviceSetId: validDeviceSetId(saved?.deviceSetId) ? saved.deviceSetId : null,
     deviceCalibration: calibration.cleanCalibrationMap(saved?.deviceCalibration, calibration.deviceParts),
+    devicePlacements: placement.clean(saved?.devicePlacements, deviceParts),
     keyboardLayout: keyboardLayouts.includes(saved?.keyboardLayout) ? saved.keyboardLayout : 'full',
     position: Number.isInteger(position?.x) && Number.isInteger(position?.y) ? position : null
   };
@@ -103,6 +105,26 @@ function currentOutfit() {
 function activeCalibration() {
   const outfit = currentOutfit();
   return { ...config.deviceCalibration, ...outfit.calibration?.[outfit.characterPreset] };
+}
+
+function savePlacements(version, offsets) {
+  if (version !== appearanceVersion) return { error: '当前造型已更改，请重新打开位置微调。' };
+  if (!placement.validMap(offsets)) return { error: '部件位置无效，请检查偏移量。' };
+  const outfit = currentOutfit();
+  const previous = config;
+  const placements = { ...outfit.placements };
+  const character = placement.clean(offsets, characterParts);
+  if (Object.keys(character).length) placements[outfit.characterPreset] = character;
+  else delete placements[outfit.characterPreset];
+  config = { ...previous, outfits: previous.outfits.map(item => item === outfit ? { ...outfit, placements } : item),
+    devicePlacements: placement.clean(offsets, deviceParts) };
+  if (!saveConfig()) {
+    config = previous;
+    return { error: '部件位置保存失败，请重试。' };
+  }
+  appearanceVersion++;
+  syncWindows();
+  return { saved: true };
 }
 
 function setCalibration(part, points, version) {
@@ -284,11 +306,11 @@ async function chooseOutfitPack(exporting) {
     const presets = {};
     for (const [preset, group] of Object.entries(pack.presets)) {
       const builtIn = preset === 'red-butterfly' && !group.images.head ? bundledButterflyBlink() : null;
-      presets[preset] = { parts: Object.keys(group.images), calibration: group.calibration,
+      presets[preset] = { parts: Object.keys(group.images), calibration: group.calibration, placements: group.placements,
         blinkFrame: (group.blink || builtIn)?.frame || null };
     }
     return { token, name: pack.name, characterPreset: pack.characterPreset, characterScale: pack.characterScale,
-      presets, devices: { parts: Object.keys(pack.devices.images), calibration: pack.devices.calibration,
+      presets, devices: { parts: Object.keys(pack.devices.images), calibration: pack.devices.calibration, placements: pack.devices.placements,
         keyboardLayout: pack.devices.keyboardLayout } };
   } catch (error) {
     console.error('Could not open or save outfit pack:', error.message);
@@ -402,7 +424,7 @@ function installNewOutfit(pack, name, devices) {
     installPack(dataDir, pack, label, replaceDevices, (outfit, deviceSetId) => {
       config = { ...previous, outfitId: outfit.id, outfits: [...previous.outfits, outfit] };
       if (replaceDevices) Object.assign(config, { deviceSetId, deviceCalibration: pack.devices.calibration,
-        keyboardLayout: pack.devices.keyboardLayout });
+        devicePlacements: placement.clean(pack.devices.placements, deviceParts), keyboardLayout: pack.devices.keyboardLayout });
       if (saveConfig()) return true;
       config = previous;
       return false;
@@ -445,6 +467,7 @@ function state() {
     outfitId: config.outfitId,
     outfits: config.outfits.map(({ id, name }) => ({ id, name })),
     calibration: activeCalibration(),
+    placements: { ...config.devicePlacements, ...outfit.placements[outfit.characterPreset] },
     privacyInput: config.privacyInput,
     eyesCovered,
     dozing,
@@ -1111,6 +1134,7 @@ function startApp() {
     return clipboard.writeText(imagePrompt(part));
   });
   appearanceRoute('pet:save-outfit', saveOutfit);
+  appearanceRoute('pet:save-placements', savePlacements);
   appearanceRoute('pet:calibrate-image', (part, points, version) => {
     if (!calibration.characterParts.includes(part) && !calibration.deviceParts.includes(part)) {
       return { error: '此部件没有定位点。' };

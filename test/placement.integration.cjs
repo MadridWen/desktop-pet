@@ -1,0 +1,88 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+const { app, BrowserWindow } = require('electron');
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'blossom-placement-'));
+app.setPath('userData', profile);
+app.on('quit', () => {
+  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* Chromium may still hold the cache on Windows. */ }
+});
+
+async function until(message, predicate) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const value = await predicate();
+    if (value) return value;
+    await wait(40);
+  }
+  throw new Error(message);
+}
+
+async function run() {
+  const appearance = path.join(profile, 'appearance');
+  fs.mkdirSync(appearance);
+  fs.writeFileSync(path.join(appearance, 'settings.json'), JSON.stringify({ onboarded: true }));
+  require('../src/main');
+  await app.whenReady();
+  const findWindow = file => until('Window did not open: ' + file, () =>
+    BrowserWindow.getAllWindows().find(win => win.isVisible() && win.webContents.getURL().endsWith('/' + file)));
+  const pet = await findWindow('pet.html');
+  const readPet = script => pet.webContents.executeJavaScript(script);
+  await readPet('deskPet.openSettings()');
+  const settings = await findWindow('settings.html');
+  const ui = script => settings.webContents.executeJavaScript(script, true);
+  const click = id => ui(`document.getElementById(${JSON.stringify(id)}).click()`);
+  await click('appearance-tab');
+  await until('Placement editor unavailable', () => ui('!document.getElementById("placement-open").disabled'));
+  await until('Bundled blink artwork did not load', () => readPet('document.querySelector(".eye-blink").naturalWidth > 0'));
+
+  // Keep both renders at the same point of the idle animation to measure actual image positions.
+  await pet.webContents.insertCSS('.scene, .scene * { animation-play-state: paused !important; transition: none !important; }');
+  const measure = () => readPet(`(() => {
+    const y = selector => document.querySelector(selector).getBoundingClientRect().y;
+    return { head: y('.head'), blink: y('.eye-blink'), body: y('.body'), scale: document.querySelector('.scene').getBoundingClientRect().width / 338 };
+  })()`);
+  const before = await measure();
+  const original = await ui('deskPet.getState()');
+  assert.deepEqual(original.placements, {});
+
+  async function lowerHead() {
+    await click('placement-open');
+    await until('Editor did not open', () => ui('document.getElementById("placement-editor").open'));
+    assert.equal(await ui('document.getElementById("placement-part").value'), 'head');
+    await ui(`(() => {
+      const field = document.getElementById('placement-y');
+      field.value = '8';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  }
+  const afterClose = () => until('Editor did not close', () => ui('!document.getElementById("placement-editor").open'));
+  await lowerHead();
+  await click('placement-cancel');
+  await afterClose();
+  assert.deepEqual((await ui('deskPet.getState()')).placements, {});
+
+  await lowerHead();
+  await click('placement-save');
+  await afterClose();
+  const expected = { head: { x: 0, y: 8 } };
+  assert.deepEqual((await ui('deskPet.getState()')).placements, expected);
+  const changed = await until('The desktop pet did not receive the saved placement', async () => {
+    const positions = await measure();
+    return Math.abs(positions.head - before.head - 8 * before.scale) < .1 && positions;
+  });
+  assert.ok(Math.abs(changed.blink - before.blink - 8 * before.scale) < .1, 'eyelids must move with the head');
+  assert.ok(Math.abs(changed.body - before.body) < .1, 'moving only the head must preserve the collar position');
+  const stale = await ui(`deskPet.savePlacements(${original.appearanceVersion}, {})`);
+  assert.ok(stale.error);
+  assert.deepEqual((await ui('deskPet.getState()')).placements, expected);
+  console.log('PASS legacy defaults, cancel, saved head and blink alignment, stationary collar and stale edit rejection');
+}
+
+run().then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });

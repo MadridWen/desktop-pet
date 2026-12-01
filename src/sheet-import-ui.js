@@ -200,7 +200,8 @@ async function reviewPetSheet(api, current) {
     if (!devices.checked) {
       for (const part of deviceParts) if (current.calibration?.[part]) calibration[part] = current.calibration[part];
     }
-    scene.appearance({ ...current, characterScale: 100, scale: 100, custom, calibration,
+    const placements = devices.checked ? {} : petPlacement.clean(current.placements, deviceParts);
+    scene.appearance({ ...current, characterScale: 100, scale: 100, custom, calibration, placements,
       blinkFrame: candidate.blinkFrame, appearanceVersion: version, eyesCovered: false, dozing: false });
     try {
       await Promise.all([...sceneBox.querySelectorAll('img[src]')].map(image => image.decode()));

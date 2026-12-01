@@ -24,6 +24,7 @@ function packFixture(t) {
   const armAnchors = [[.7, .08], [.32, .92]];
   const deviceAnchors = [[.05, .05], [.94, .95]];
   outfit.calibration = { blossom: { 'keyboard-hand': armAnchors } };
+  outfit.placements = { blossom: { head: { x: 1, y: 8 } }, 'red-butterfly': { body: { x: 0, y: -2 } } };
   const put = (part, file, preset) => fs.writeFileSync(partPath(root, outfit.id, part, preset), asset(file));
   put('head', 'head');
   put('keyboard-hand', 'keyboard-hand');
@@ -32,7 +33,7 @@ function packFixture(t) {
   put('head-closed', 'characters/red-butterfly/head-closed', 'red-butterfly');
   put('keyboard-tkl', 'body');
   return encodePack(root, outfit, {
-    keyboardLayout: 'tkl', deviceCalibration: { 'keyboard-tkl': deviceAnchors }
+    keyboardLayout: 'tkl', deviceCalibration: { 'keyboard-tkl': deviceAnchors }, devicePlacements: { mouse: { x: -6, y: 4 } }
   });
 }
 
@@ -53,6 +54,7 @@ test('pack round trip restores both presets and their calibration, independently
   const decoded = readPack(packed);
   assert.equal(decoded.devices.keyboardLayout, 'tkl');
   assert.deepEqual(decoded.devices.calibration['keyboard-tkl'], [[.05, .05], [.94, .95]]);
+  assert.deepEqual(decoded.devices.placements, { mouse: { x: -6, y: 4 } });
   const target = appearanceDir(t);
   const mouse = devicePartFile(target, undefined, 'mouse');
   const oldMouse = asset('tray-win');
@@ -64,6 +66,7 @@ test('pack round trip restores both presets and their calibration, independently
   assert.equal(restored.characterPreset, 'red-butterfly');
   assert.equal(restored.butterflyBlink, true);
   assert.deepEqual(restored.calibration.blossom['keyboard-hand'], [[.7, .08], [.32, .92]]);
+  assert.deepEqual(restored.placements, { blossom: { head: { x: 1, y: 8 } }, 'red-butterfly': { body: { x: 0, y: -2 } } });
   assert.deepEqual(fs.readFileSync(partPath(target, restored.id, 'head')), asset('head'));
   assert.equal(fs.existsSync(partPath(target, restored.id, 'head-closed')), false);
   assert.deepEqual(fs.readFileSync(partPath(target, restored.id, 'head-closed', 'red-butterfly')),
@@ -81,10 +84,21 @@ test('pack round trip restores both presets and their calibration, independently
   assert.equal(fs.existsSync(devicePartFile(target, activeDevices, 'mouse')), false);
   const reexported = encodePack(target, withDevices, {
     keyboardLayout: decoded.devices.keyboardLayout, deviceCalibration: decoded.devices.calibration,
-    deviceSetId: activeDevices
+    deviceSetId: activeDevices, devicePlacements: decoded.devices.placements
   });
   assert.deepEqual(reexported.presets, packed.presets);
   assert.deepEqual(reexported.devices, packed.devices);
+});
+
+test('legacy packages and malformed optional offsets use the original part positions', t => {
+  const packed = packFixture(t);
+  for (const group of [...Object.values(packed.presets), packed.devices]) delete group.placements;
+  let decoded = readPack(packed);
+  assert.deepEqual(decoded.presets.blossom.placements, {});
+  assert.deepEqual(decoded.devices.placements, {});
+  packed.presets.blossom.placements = { 'head-closed': { x: 3, y: 2 }, head: { x: 100, y: 1 }, body: { x: -2, y: 1 } };
+  decoded = readPack(packed);
+  assert.deepEqual(decoded.presets.blossom.placements, { body: { x: -2, y: 1 } });
 });
 
 test('declined config write rolls back the staged outfit and device set and allows retry', t => {

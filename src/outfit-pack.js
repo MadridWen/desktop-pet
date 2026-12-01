@@ -5,8 +5,9 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { characterParts, characterPresets, blinkSetting, isCharacterScale, partPath } = require('./outfits');
 const { cleanCalibrationMap } = require('./calibration');
+const placement = require('./placement');
 
-const deviceParts = ['keyboard-full', 'keyboard-tkl', 'mouse'];
+const { deviceParts } = placement;
 const characterSlots = [...characterParts, 'head-closed'];
 const maxPackBytes = 100 * 1024 * 1024;
 const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -34,7 +35,8 @@ function encodePack(root, outfit, settings) {
     const slots = outfit[blinkSetting(preset)] ? characterSlots : characterParts;
     presets[preset] = {
       images: readImages(slots, part => partPath(root, outfit.id, part, preset)),
-      calibration: cleanCalibrationMap(outfit.calibration?.[preset], characterSlots)
+      calibration: cleanCalibrationMap(outfit.calibration?.[preset], characterSlots),
+      placements: placement.clean(outfit.placements?.[preset], characterParts)
     };
   }
   return {
@@ -43,7 +45,8 @@ function encodePack(root, outfit, settings) {
     devices: {
       keyboardLayout: settings.keyboardLayout,
       images: readImages(deviceParts, part => devicePartFile(root, settings.deviceSetId, part)),
-      calibration: cleanCalibrationMap(settings.deviceCalibration, deviceParts)
+      calibration: cleanCalibrationMap(settings.deviceCalibration, deviceParts),
+      placements: placement.clean(settings.devicePlacements, deviceParts)
     }
   };
 }
@@ -65,7 +68,8 @@ function decodeSlots(group, allowed, decodeImage) {
     decodeImage(png);
     images[part] = png;
   }
-  return { images, calibration: cleanCalibrationMap(group.calibration, allowed) };
+  return { images, calibration: cleanCalibrationMap(group.calibration, allowed),
+    placements: placement.clean(group.placements, allowed) };
 }
 
 function decodePack(text, decodeImage, validateBlink) {
@@ -96,7 +100,7 @@ function decodePack(text, decodeImage, validateBlink) {
 // Publish the new directories together by switching the IDs in one settings-file rename.
 function installPack(root, pack, name, includeDevices, overwriteConfig) {
   const id = randomUUID();
-  const outfit = { id, name, characterScale: pack.characterScale, characterPreset: pack.characterPreset, calibration: {} };
+  const outfit = { id, name, characterScale: pack.characterScale, characterPreset: pack.characterPreset, calibration: {}, placements: {} };
   const dir = path.dirname(partPath(root, id, 'head'));
   const deviceDir = path.dirname(devicePartFile(root, id, 'mouse'));
   fs.mkdirSync(dir, { recursive: true });
@@ -104,6 +108,7 @@ function installPack(root, pack, name, includeDevices, overwriteConfig) {
     for (const preset of characterPresets) {
       const group = pack.presets[preset];
       outfit.calibration[preset] = group.calibration;
+      if (group.placements && Object.keys(group.placements).length) outfit.placements[preset] = group.placements;
       outfit[blinkSetting(preset)] = Boolean(group.images['head-closed']);
       for (const [part, png] of Object.entries(group.images)) fs.writeFileSync(partPath(root, id, part, preset), png);
     }

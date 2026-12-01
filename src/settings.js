@@ -186,6 +186,11 @@ for (const [part, label] of labels) {
 }
 
 const calibrationPart = get('calibration-part');
+get('placement-open').addEventListener('click', () => editAppearance(async () => {
+  const result = await openPlacementEditor(api, latest);
+  if (result.saved) report('已保存部件位置。');
+  return result;
+}));
 get('calibration-open').addEventListener('click', () => {
   const part = calibrationPart.value;
   editAppearance(() => openCalibrationEditor(part, partGuides[part].label, latest));
@@ -193,6 +198,7 @@ get('calibration-open').addEventListener('click', () => {
 
 function renderParts() {
   get('quit').disabled = importing;
+  get('placement-open').disabled = !latest || importing;
   get('keyboard-layout').disabled = !latest || importing;
   get('character-preset').disabled = !latest || importing;
   get('outfit').disabled = !latest || importing;

@@ -40,8 +40,10 @@ async function reviewOutfitPack(api, current) {
     preview.setAttribute('aria-busy', 'true');
     message.textContent = '正在加载造型预览…';
     const sharedParts = devices.checked ? pack.devices.parts : current.custom.filter(part => deviceSlots.includes(part));
+    const devicePlacements = devices.checked ? pack.devices.placements : petPlacement.clean(current.placements, deviceSlots);
     scene.appearance({ ...current, scale: 100, characterScale: pack.characterScale, characterPreset: pack.characterPreset,
       keyboardLayout: devices.checked ? pack.devices.keyboardLayout : current.keyboardLayout,
+      placements: { ...devicePlacements, ...group.placements },
       calibration: { ...(devices.checked ? pack.devices.calibration : current.calibration), ...group.calibration },
       custom: [...group.parts, ...sharedParts], blinkFrame: group.blinkFrame,
       dozing: false, eyesCovered: false, appearanceVersion: version });
