@@ -8,15 +8,16 @@ const path = require('node:path');
 const imagePrompt = require('./image-prompts');
 const createBlinkOverlay = require('./blink-overlay');
 
-const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
-const characterPresets = ['blossom', 'red-butterfly'];
+const { characterParts, characterPresets, blinkSetting, isCharacterScale, loadOutfits, partPath, copyOutfit } = require('./outfits');
 const keyboardLayouts = ['full', 'tkl'];
 const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse', 'head-closed'];
 const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
 const hiddenPetReleaseDelay = 30_000;
 const isPetScale = (value) => Number.isInteger(value) && value >= 10 && value <= 150;
-const isCharacterScale = (value) => Number.isInteger(value) && value >= 10 && value <= 120;
+const dozeDelay = 30_000;
+const idleCursorInterval = 96;
+const activeCursorWindow = 500;
 const entry = (file) => path.join(__dirname, file);
 const asset = (name) => path.join(__dirname, '..', 'assets', name + '.png');
 const nativePath = app.isPackaged
@@ -24,7 +25,9 @@ const nativePath = app.isPackaged
   : path.join(__dirname, '..', 'native', 'build', 'Release', 'input.node');
 
 let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, lastPoint;
-let petReleaseTimer;
+let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
+let editingAppearance = false;
+let dozeTimer, lastActivityAt, dozing = false;
 let petReady = false;
 let petRequested = false;
 let choosing = false;
@@ -54,10 +57,8 @@ function loadConfig() {
     clickThrough: saved?.clickThrough === true,
     showSettingsButton: saved?.showSettingsButton !== false,
     scale: isPetScale(saved?.scale) ? saved.scale : 100,
-    characterScale: isCharacterScale(saved?.characterScale) ? saved.characterScale : 100,
-    customBlink: saved?.customBlink === true,
-    characterPreset: characterPresets.includes(saved?.characterPreset) ? saved.characterPreset : 'blossom',
-    butterflyBlink: saved?.butterflyBlink === true,
+    privacyInput: saved?.privacyInput === true,
+    ...loadOutfits(saved),
     keyboardLayout: keyboardLayouts.includes(saved?.keyboardLayout) ? saved.keyboardLayout : 'full',
     position: Number.isInteger(position?.x) && Number.isInteger(position?.y) ? position : null
   };
@@ -69,17 +70,23 @@ function saveConfig() {
   try {
     fs.writeFileSync(file + '.tmp', JSON.stringify(config, null, 2));
     fs.renameSync(file + '.tmp', file);
+    return true;
   } catch (error) {
     console.error('Could not save settings:', error.message);
+    return false;
   }
 }
 
+function currentOutfit() {
+  return config.outfits.find(outfit => outfit.id === config.outfitId);
+}
+
 function usesButterflyPart(part) {
-  return config.characterPreset === 'red-butterfly' && (characterParts.includes(part) || part === 'head-closed');
+  return currentOutfit().characterPreset === 'red-butterfly' && (characterParts.includes(part) || part === 'head-closed');
 }
 
 function partFile(part) {
-  return path.join(dataDir, (usesButterflyPart(part) ? 'red-butterfly-' : '') + part + '.png');
+  return partPath(dataDir, config.outfitId, part, currentOutfit().characterPreset);
 }
 
 function bundledPart(part) {
@@ -87,35 +94,70 @@ function bundledPart(part) {
   return characterParts.includes(part) ? asset(part) : null;
 }
 
-function blinkSetting() {
-  return config.characterPreset === 'red-butterfly' ? 'butterflyBlink' : 'customBlink';
-}
-
 function activePartFile(part) {
+  const outfit = currentOutfit();
   const imported = partFile(part);
-  if ((part !== 'head-closed' || config[blinkSetting()]) && fs.existsSync(imported)) return imported;
+  if ((part !== 'head-closed' || outfit[blinkSetting(outfit.characterPreset)]) && fs.existsSync(imported)) return imported;
   return bundledPart(part);
 }
 
 function loadActiveBlink() {
-  const useImported = config[blinkSetting()] && fs.existsSync(partFile('head-closed'));
+  const outfit = currentOutfit();
+  const useImported = outfit[blinkSetting(outfit.characterPreset)] && fs.existsSync(partFile('head-closed'));
   const useBundled = usesButterflyPart('head') && !fs.existsSync(partFile('head'));
   if (!useImported && !useBundled) return null;
   return createBlinkOverlay(nativeImage.createFromPath(activePartFile('head')),
     nativeImage.createFromPath(useImported ? partFile('head-closed') : bundledPart('head-closed')));
 }
 
+function activateOutfit(outfit) {
+  const previous = config.outfitId;
+  config.outfitId = outfit.id;
+  if (!saveConfig()) {
+    config.outfitId = previous;
+    return false;
+  }
+  blinkOverlay = loadActiveBlink();
+  appearanceVersion++;
+  syncWindows();
+  return true;
+}
+
+function saveOutfit(name) {
+  const label = typeof name === 'string' ? name.trim() : '';
+  if (!label || label.length > 32) return { error: '请输入 1 至 32 个字符的造型名称。' };
+  if (config.outfits.some(item => item.name === label)) return { error: '已有同名造型。' };
+  const outfit = copyOutfit(dataDir, currentOutfit(), label);
+  config.outfits.push(outfit);
+  if (activateOutfit(outfit)) return {};
+  config.outfits.pop();
+  fs.rmSync(path.dirname(partPath(dataDir, outfit.id, 'head')), { recursive: true, force: true });
+  return { error: '造型保存失败，请重试。' };
+}
+
+function switchOutfit(id) {
+  const outfit = config.outfits.find(item => item.id === id);
+  if (!outfit) return { error: '没有找到这个造型。' };
+  if (id === config.outfitId || activateOutfit(outfit)) return {};
+  return { error: '造型切换失败，请重试。' };
+}
+
 function state() {
+  const outfit = currentOutfit();
   const custom = parts.filter((part) => fs.existsSync(partFile(part)));
-  const hasCustomBlink = config[blinkSetting()] && (usesButterflyPart('head') || custom.includes('head'));
+  const hasCustomBlink = outfit[blinkSetting(outfit.characterPreset)] && (usesButterflyPart('head') || custom.includes('head'));
   return {
     enabled: config.enabled,
     clickThrough: config.clickThrough,
     showSettingsButton: config.showSettingsButton,
     scale: config.scale,
-    characterScale: config.characterScale,
-    characterPreset: config.characterPreset,
+    characterScale: outfit.characterScale,
+    characterPreset: outfit.characterPreset,
     keyboardLayout: config.keyboardLayout,
+    outfitId: config.outfitId,
+    outfits: config.outfits.map(({ id, name }) => ({ id, name })),
+    privacyInput: config.privacyInput,
+    dozing,
     status,
     platform: process.platform,
     custom: hasCustomBlink ? custom : custom.filter((part) => part !== 'head-closed'),
@@ -159,14 +201,31 @@ function syncWindows(updateTray = true) {
   return snapshot;
 }
 
+function setDozing(value) {
+  if (dozing === value) return;
+  dozing = value;
+  send(pet, 'pet:dozing', value);
+  send(settings, 'pet:dozing', value);
+}
+
+function checkDoze() {
+  const remaining = dozeDelay - (performance.now() - lastActivityAt);
+  if (remaining > 0) dozeTimer = setTimeout(checkDoze, Math.ceil(remaining));
+  else {
+    dozeTimer = null;
+    setDozing(true);
+  }
+}
+
+function noteActivity() {
+  lastActivityAt = performance.now();
+  setDozing(false);
+  if (!dozeTimer) dozeTimer = setTimeout(checkDoze, dozeDelay);
+}
+
 function poll() {
   if (!pet || pet.isDestroyed()) return;
   const activity = input.takeActivity();
-  const point = screen.getCursorScreenPoint();
-  const area = screen.getDisplayNearestPoint(point).bounds;
-  const moved = lastPoint && (point.x !== lastPoint.x || point.y !== lastPoint.y);
-  lastPoint = point;
-
   if (!activity.active) {
     stopListening();
     status = process.platform === 'darwin' && !input.hasPermission() ? 'permission' : 'listener-error';
@@ -174,31 +233,46 @@ function poll() {
     return;
   }
 
-  if (moved || activity.key || activity.clicks || activity.scroll) {
-    const normalize = (value, span) => Math.max(-1, Math.min(1, (2 * value / span) - 1));
-    const bounds = pet.getBounds();
-    const dx = point.x - (bounds.x + bounds.width * .5);
-    const dy = point.y - (bounds.y + bounds.height * .47);
-    const gazeDistance = Math.max(bounds.width, Math.hypot(dx, dy));
-    const packet = {
-      key: activity.key,
-      clicks: activity.clicks,
-      scroll: activity.scroll,
-      moved: Boolean(moved),
-      x: normalize(point.x - area.x, area.width),
-      y: normalize(point.y - area.y, area.height),
-      gazeX: dx / gazeDistance,
-      gazeY: dy / gazeDistance
-    };
-    send(pet, 'pet:activity', packet);
-    if (isSceneActive(settings)) send(settings, 'pet:activity', packet);
+  const now = performance.now();
+  const pointerAction = activity.clicks || activity.scroll;
+  let moved = false;
+  if (now >= nextCursorSample || pointerAction) {
+    const point = screen.getCursorScreenPoint();
+    moved = lastPoint && (point.x !== lastPoint.x || point.y !== lastPoint.y);
+    lastPoint = point;
+    if (moved || pointerAction) lastPointerUse = now;
+    nextCursorSample = now + (now - lastPointerUse < activeCursorWindow ? 0 : idleCursorInterval);
   }
+
+  const typing = Boolean(activity.typing || (config.privacyInput && activity.key));
+  const key = typing ? 0 : activity.key;
+  if (!moved && !pointerAction && !key && !typing) return;
+  const packet = { key, typing, clicks: activity.clicks, scroll: activity.scroll, moved: Boolean(moved) };
+  if (moved || pointerAction) {
+    const area = screen.getDisplayNearestPoint(lastPoint).bounds;
+    const bounds = pet.getBounds();
+    const dx = lastPoint.x - (bounds.x + bounds.width * .5);
+    const dy = lastPoint.y - (bounds.y + bounds.height * .47);
+    const gazeDistance = Math.max(bounds.width, Math.hypot(dx, dy));
+    const normalize = (value, span) => Math.max(-1, Math.min(1, (2 * value / span) - 1));
+    packet.x = normalize(lastPoint.x - area.x, area.width);
+    packet.y = normalize(lastPoint.y - area.y, area.height);
+    packet.gazeX = dx / gazeDistance;
+    packet.gazeY = dy / gazeDistance;
+  }
+  noteActivity();
+  send(pet, 'pet:activity', packet);
+  if (isSceneActive(settings)) send(settings, 'pet:activity', packet);
 }
 
 function stopListening() {
+  clearTimeout(dozeTimer);
+  dozeTimer = null;
+  setDozing(false);
   if (timer) clearInterval(timer);
   timer = null;
   lastPoint = null;
+  nextCursorSample = lastPointerUse = 0;
   input?.stop();
   send(pet, 'pet:reset');
   send(settings, 'pet:reset');
@@ -220,6 +294,7 @@ function updateListening(request = false) {
       status = 'on';
       if (!timer) {
         lastPoint = screen.getCursorScreenPoint();
+        noteActivity();
         timer = setInterval(poll, 16);
       }
     } else {
@@ -448,6 +523,8 @@ function refreshTray() {
       changeOptions({ enabled: !config.enabled }, true);
       if (config.enabled && status !== 'on') showSettings();
     } },
+    { label: '隐私输入', type: 'checkbox', enabled: supportsInput, checked: config.privacyInput,
+      click: (item) => changeOptions({ privacyInput: item.checked }) },
     { label: '鼠标穿透', type: 'checkbox', checked: config.clickThrough, click: (item) =>
       changeOptions({ clickThrough: item.checked }) },
     { label: '显示桌宠设置按钮', type: 'checkbox', checked: config.showSettingsButton, click: (item) =>
@@ -458,13 +535,19 @@ function refreshTray() {
 }
 
 function changeOptions(options, requestPermission = false) {
-  const { enabled, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
-  if (!choosing && characterPresets.includes(characterPreset) && config.characterPreset !== characterPreset) {
-    config.characterPreset = characterPreset;
+  const { enabled, privacyInput, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
+  if (!editingAppearance && characterPresets.includes(characterPreset) && currentOutfit().characterPreset !== characterPreset) {
+    currentOutfit().characterPreset = characterPreset;
     blinkOverlay = loadActiveBlink();
     appearanceVersion++;
   }
   if (typeof enabled === 'boolean') config.enabled = enabled;
+  if (typeof privacyInput === 'boolean' && config.privacyInput !== privacyInput) {
+    input?.setPrivacy(privacyInput);
+    config.privacyInput = privacyInput;
+    send(pet, 'pet:reset');
+    send(settings, 'pet:reset');
+  }
   if (typeof clickThrough === 'boolean') {
     config.clickThrough = clickThrough;
     pet?.setIgnoreMouseEvents(clickThrough);
@@ -479,10 +562,10 @@ function changeOptions(options, requestPermission = false) {
       config.position = { x, y };
     }
   }
-  if (isCharacterScale(characterScale)) config.characterScale = characterScale;
+  if (isCharacterScale(characterScale)) currentOutfit().characterScale = characterScale;
   if (keyboardLayouts.includes(keyboardLayout)) config.keyboardLayout = keyboardLayout;
   config.onboarded = true;
-  if (enabled === undefined && clickThrough === undefined &&
+  if (enabled === undefined && privacyInput === undefined && clickThrough === undefined &&
       showSettingsButton === undefined && keyboardLayout === undefined && characterPreset === undefined) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveConfig, 250);
@@ -494,7 +577,8 @@ function changeOptions(options, requestPermission = false) {
 
 function syncAppearance(part, nextBlinkOverlay = null) {
   if (part === 'head' || part === 'head-closed') {
-    config[blinkSetting()] = Boolean(nextBlinkOverlay);
+    const outfit = currentOutfit();
+    outfit[blinkSetting(outfit.characterPreset)] = Boolean(nextBlinkOverlay);
     blinkOverlay = nextBlinkOverlay || loadActiveBlink();
     saveConfig();
   }
@@ -548,6 +632,18 @@ async function selectImage(part) {
   }
 }
 
+function appearanceRoute(channel, callback) {
+  route(channel, () => [settings], async (_window, ...args) => {
+    if (editingAppearance) return { error: '请等待当前外观操作完成。' };
+    editingAppearance = true;
+    try {
+      return await callback(...args);
+    } finally {
+      editingAppearance = false;
+    }
+  });
+}
+
 function route(channel, windows, callback) {
   ipcMain.handle(channel, (event, ...args) => {
     const window = windows().find((candidate) => candidate && !candidate.isDestroyed() && candidate.webContents === event.sender);
@@ -564,16 +660,20 @@ function startApp() {
   blinkOverlay = loadActiveBlink();
   try {
     input = require(nativePath);
+    input.setPrivacy(config.privacyInput);
   } catch (error) {
+    input = null;
     console.error('Native input unavailable:', error.message);
   }
 
   protocol.handle('pet-image', async (request) => {
     const url = new URL(request.url);
     const part = url.pathname.slice(1);
-    if (url.hostname !== 'part') return new Response(null, { status: 404 });
+    if (url.hostname !== 'part' || url.searchParams.get('v') !== String(appearanceVersion)) {
+      return new Response(null, { status: 404 });
+    }
     let data;
-    if (part === 'head-blink' && url.searchParams.get('v') === String(appearanceVersion)) {
+    if (part === 'head-blink') {
       data = blinkOverlay?.png;
     } else if (parts.includes(part)) {
       const file = activePartFile(part);
@@ -601,8 +701,10 @@ function startApp() {
     if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
     return clipboard.writeText(imagePrompt(part));
   });
-  route('pet:change-image', () => [settings], (_window, part) => parts.includes(part) ? selectImage(part) : {});
-  route('pet:reset-image', () => [settings], async (_window, part) => {
+  appearanceRoute('pet:save-outfit', saveOutfit);
+  appearanceRoute('pet:switch-outfit', switchOutfit);
+  appearanceRoute('pet:change-image', part => parts.includes(part) ? selectImage(part) : {});
+  appearanceRoute('pet:reset-image', async part => {
     if (!parts.includes(part)) return {};
     try {
       // Complete a slot reset before a preset switch can change its destination.

@@ -74,6 +74,18 @@
 
         <section class="settings-panel" id="appearance-panel" role="tabpanel" aria-labelledby="appearance-tab" tabindex="0" hidden>
           <div class="settings-group">
+            <h2>角色造型</h2>
+            <div class="appearance-selector">
+              <label for="outfit">当前造型</label>
+              <select id="outfit" disabled></select>
+            </div>
+            <form id="save-outfit" class="outfit-form">
+              <input id="outfit-name" type="text" placeholder="新造型名称" aria-label="新造型名称" maxlength="32" required>
+              <button type="submit" class="outlined" disabled>另存当前造型</button>
+            </form>
+            <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
+          </div>
+          <div class="settings-group">
             <h2>角色素材</h2>
             <div class="appearance-selector">
               <label for="character-preset">角色套装</label>
@@ -110,6 +122,10 @@
             <button id="open-permission" type="button" class="outlined" hidden>打开系统设置</button>
             <button id="check-permission" type="button" class="outlined" hidden>重新检测</button>
           </div>
+          <label class="toggle-row" for="privacy-input">
+            <span>隐私输入<span class="detail">始终只做通用敲击。关闭时，识别到密码输入也会隐藏键位。</span></span>
+            <input type="checkbox" id="privacy-input" class="switch" role="switch" disabled>
+          </label>
         </section>
       </div>
     </div>

@@ -77,6 +77,22 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm exec -- electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish never
+      - name: Load the packaged input module in Windows Electron
+        if: matrix.target == 'win'
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+        run: |
+          'dist/win-unpacked/Blossom Desk Pet.exe' -e '
+            const assert = require("node:assert/strict");
+            const path = require("node:path");
+            assert.equal(process.arch, "x64");
+            const input = require(path.join(path.dirname(process.execPath), "resources", "input.node"));
+            assert.equal(input.takeActivity().active, 0);
+            input.setPrivacy(true);
+            input.setPrivacy(false);
+            input.stop();
+            console.log("Windows x64 Electron loaded the input module");
+          '
       - name: Verify the signed macOS input module loads in Electron
         if: matrix.target == 'mac'
         run: |
@@ -129,9 +145,9 @@ jobs:
           cat > /tmp/blossom-release-notes.md <<'NOTES'
           ## 更新内容
 
-          - 敲键时身体会从腰部轻轻偏向键位，伸手握鼠标时顺势侧倾，停手后平滑回正。两套角色均支持。
-          - 右肩的袖子现在随躯干一起动，打字和握鼠标共用肩头轮廓。修正了红蝶伸手时袖子与衣身间露出的缺口。
-          - 身体倾斜时手腕会补偿角度，指尖仍落在对应的键帽或鼠标按键上。
+          - 在托盘或「设置 → 输入联动」开启「隐私输入」后，敲键只触发固定位置的轻敲动作。Windows 会识别应用标记的密码框，macOS 会跟随系统安全输入状态。
+          - 在「设置 → 外观」可以命名并另存当前造型，切回时会恢复花影或红蝶、各自的自定义素材、闭眼图和人物大小。升级后原有搭配保存在「初始造型」。
+          - 开启输入联动后，角色会在空闲 30 秒后低头打盹，下一次键鼠操作会唤醒角色。空闲时也会减少鼠标位置查询。
 
           ## 下载与安装
 

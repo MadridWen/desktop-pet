@@ -1,7 +1,7 @@
 {
   "name": "blossom-desk-pet",
   "productName": "Blossom Desk Pet",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "花影桌宠 · 随鼠标和键盘动作的桌面伙伴",
   "author": "MadridWen",
   "license": "MIT",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "build:native": "node-gyp rebuild --directory=native",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/keyboard.js && node --check src/arm-mesh.js && node --check src/scene.js && node --check src/pet.js && node --check src/settings.js && node --check src/image-prompts.js && node --check src/blink-overlay.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/keyboard.js && node --check src/arm-mesh.js && node --check src/scene.js && node --check src/pet.js && node --check src/settings.js && node --check src/image-prompts.js && node --check src/blink-overlay.js && node --check src/outfits.js && node --test test/outfits.test.js",
     "package": "npm run build:native && electron-builder --publish never"
   },
   "devDependencies": {
