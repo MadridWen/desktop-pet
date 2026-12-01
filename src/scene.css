@@ -14,6 +14,8 @@
   user-select: none;
   pointer-events: none;
   --character-scale: 1;
+  --follow-x: 0px;
+  --follow-y: 0px;
   --look-x: 0px;
   --look-y: 0px;
   --look-angle: 0deg;
@@ -28,10 +30,19 @@
 .avatar-core {
   position: absolute;
   inset: 0;
-  transform: translateY(var(--breath-y)) scale(var(--character-scale));
+  transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale)) translateY(var(--breath-y));
   transform-origin: 172px 263px;
 }
 .avatar-head { z-index: 5; }
+.butterfly-hair .avatar-body::before {
+  content: "";
+  position: absolute;
+  left: 88px;
+  top: 91px;
+  width: 228px;
+  height: 152px;
+  background: url('../assets/characters/red-butterfly/hair-back.png') center / contain no-repeat;
+}
 .part { position: absolute; object-fit: contain; -webkit-user-drag: none; }
 /* The cutout boxes keep the joints aligned. */
 .body {
@@ -41,6 +52,9 @@
   height: 138px;
   object-position: center 50%;
 }
+/* Keep the seated silhouette together when a small figure moves over a device. */
+.small-figure .avatar-body { z-index: 4; }
+.small-figure .body { clip-path: inset(0 0 32% round 0 0 40% 40% / 0 0 3% 3%); }
 @property --eye-closure {
   syntax: '<number>';
   inherits: true;
@@ -188,19 +202,26 @@
   z-index: 4;
   position: absolute;
   top: 178px;
+  transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale));
 }
 .arm .part { inset: 0; width: 100%; height: 100%; }
+.sleeve, .wrist { position: absolute; inset: 0; transform-origin: var(--shoulder); }
+.sleeve { clip-path: inset(0 0 calc(100% - var(--cut) - .5px)); }
+.wrist { clip-path: inset(var(--cut) 0 0); }
+.wrist .part { filter: drop-shadow(0 1px .75px #20131c4d); }
 .keyboard-arm {
   left: 199px;
   width: 70px;
   height: 126px;
-  transform-origin: 22px 8px;
+  --shoulder: 22px 8px;
+  --cut: 76px;
 }
 .keyboard-right-arm {
   left: 104px;
   width: 94px;
   height: 126px;
-  transform-origin: 19px 8px;
+  --shoulder: 19px 8px;
+  --cut: 76px;
 }
 .keyboard-hand.custom { transform: scaleX(-1); object-position: right bottom; }
 .pose-inactive { visibility: hidden; }
@@ -216,19 +237,19 @@
   background: #271e2a;
 }
 .mouse {
-  z-index: 4;
+  z-index: 3;
   position: absolute;
   left: 18px;
   top: 268px;
   width: 42px;
   height: 50px;
+  box-sizing: border-box;
   overflow: hidden;
   border: 1px solid #e4a099a0;
   border-radius: 44% 44% 38% 38% / 37% 37% 31% 31%;
   background: linear-gradient(#67505d, #3d2d41);
   box-shadow: inset 0 1px #f1bbac38, 0 3px 4px #130a12ad;
   transform: translate(var(--mouse-x), var(--mouse-y));
-  transition: transform .13s ease-out;
 }
 .mouse i { position: absolute; }
 .mouse .device-image { transform: rotate(180deg); }
@@ -268,11 +289,16 @@
   left: 20px;
   width: 123px;
   height: 132px;
-  transform-origin: 103px 8px;
+  --shoulder: 103px 8px;
+  --cut: 78px;
 }
 .mouse-hand { transform: scaleX(-1); object-position: left bottom; }
-.scene:is(.click-primary, .click-secondary, .click-other) .mouse-hand {
-  transform: scaleX(-1) translateY(1.3px);
+.wrist .mouse-hand {
+  transform-origin: 50% var(--cut);
+  transition: scale 75ms ease-out;
+}
+.scene:is(.click-primary, .click-secondary, .click-other) .wrist .mouse-hand {
+  scale: 1 1.023;
 }
 
 @keyframes breathing {
@@ -288,7 +314,7 @@
   14.95%, 15.11%, 36.75%, 36.91%, 65.75%, 65.91%, 84.8%, 84.96% { --eye-closure: 1; }
 }
 .scene-paused, .scene-paused * { animation-play-state: paused; }
-.scene-paused .mouse { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .scene, .scene * { animation: none; }
+  .wrist .mouse-hand { transition: none; }
 }

@@ -266,8 +266,8 @@ h2 + .detail, .connection-title + .detail { margin-top: 6px; }
 }
 #status { color: var(--accent); font-size: 12px; }
 #status[data-status="on"] { color: #bce0cd; }
-.keyboard-layout { margin: 10px 0 5px; }
-.keyboard-layout select { font-size: 12px; }
+.appearance-selector { margin: 10px 0 5px; }
+.appearance-selector select { font-size: 12px; }
 .parts { margin: 9px 0 0; padding: 0; list-style: none; }
 .part-row {
   display: flex;

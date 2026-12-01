@@ -11,14 +11,14 @@ body { user-select: none; }
   position: absolute;
   right: 4%;
   top: 6%;
-  width: 10.1%;
+  width: max(12px, 10.1%);
   aspect-ratio: 1;
   border: 1px solid #e6a39470;
   border-radius: 50%;
   background: #2e2028;
   color: #ffd5c0;
   cursor: pointer;
-  font-size: clamp(13px, 6.1vw, 31px);
+  font-size: clamp(8px, 6.1vw, 31px);
   line-height: 1;
   padding: 0;
   opacity: .25;

@@ -4,11 +4,16 @@
 const defaultBlinkFrame = { width: 400, height: 448, top: 224, bottom: 282 };
 
 function createScene(container, previewMaxScale) {
+  function armMarkup(pose, part) {
+    const image = `<img class="part ${part}" data-part="${part}" alt="">`;
+    return `<div class="arm ${pose}"><div class="sleeve">${image}</div><div class="wrist">${image}</div></div>`;
+  }
+
   container.innerHTML = `
     <div class="scene scene-paused" aria-hidden="true">
       <div class="workstation">
         <div class="desk-shadow"></div>
-        <div class="avatar-core">
+        <div class="avatar-core avatar-body">
           <img class="part body" data-part="body" alt="">
         </div>
         <div class="avatar-core avatar-head">
@@ -29,15 +34,9 @@ function createScene(container, previewMaxScale) {
           <img class="device-image" alt="" hidden>
           <i class="mouse-left"></i><i class="mouse-right"></i><i class="mouse-wheel"></i>
         </div>
-        <div class="arm keyboard-arm">
-          <img class="part keyboard-hand" data-part="keyboard-hand" alt="">
-        </div>
-        <div class="arm keyboard-right-arm">
-          <img class="part keyboard-right-hand" data-part="keyboard-right-hand" alt="">
-        </div>
-        <div class="arm mouse-arm pose-inactive">
-          <img class="part mouse-hand" data-part="mouse-hand" alt="">
-        </div>
+        ${armMarkup('keyboard-arm', 'keyboard-hand')}
+        ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
+        ${armMarkup('mouse-arm pose-inactive', 'mouse-hand')}
       </div>
     </div>`;
 
@@ -67,11 +66,17 @@ function createScene(container, previewMaxScale) {
   const [centerX, centerY] = getComputedStyle(scene.querySelector('.avatar-core'))
     .transformOrigin.split(' ').map(parseFloat);
 
-  function armAt(selector, x, y) {
+  function armAt(selector, tip, customTip) {
     const element = scene.querySelector(selector);
-    const [pivotX, pivotY] = getComputedStyle(element).transformOrigin.split(' ').map(parseFloat);
+    const sleeve = element.querySelector('.sleeve');
+    const wrist = element.querySelector('.wrist');
+    const style = getComputedStyle(sleeve);
+    const [pivotX, pivotY] = style.transformOrigin.split(' ').map(parseFloat);
+    element.style.transformOrigin = `${centerX - element.offsetLeft}px ${centerY - element.offsetTop}px`;
     return {
-      element, x, y,
+      element, sleeve, wrist, pivotX, pivotY, tip, customTip,
+      image: wrist.firstElementChild,
+      sleeveHeight: parseFloat(style.getPropertyValue('--cut')) - pivotY,
       shoulderX: element.offsetLeft + pivotX,
       shoulderY: element.offsetTop + pivotY
     };
@@ -90,17 +95,15 @@ function createScene(container, previewMaxScale) {
     return toDeskPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   }
 
-  const leftRest = { x: 254, y: 297, contact: 0 };
-  const rightRest = { x: 211, y: 297, contact: 0 };
-  const leftHand = { ...armAt('.keyboard-arm', 244, 301), point: leftRest, rest: leftRest };
-  const rightHand = { ...armAt('.keyboard-right-arm', 177, 301), point: rightRest, rest: rightRest };
+  const homePoint = id => ({ ...keyPoint(keys.get(id)), contact: 0 });
+  const leftRest = homePoint(9);   // F, under the character's left index finger.
+  const rightRest = homePoint(13); // J, under the right index finger.
+  const leftHand = { ...armAt('.keyboard-arm', [39, 123], [45, 123]), point: leftRest, rest: leftRest };
+  const rightHand = { ...armAt('.keyboard-right-arm', [85, 122], [73, 123]), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
-  const fKey = keys.get(9);
-  const fullHomePoint = keyPoint(fKey);
-  const mouseHand = armAt('.mouse-arm', 45, 306);
-  const mouseBounds = mouse.getBoundingClientRect();
-  const mouseRest = toDeskPoint(mouseBounds.x + mouseBounds.width / 2, mouseBounds.bottom);
-  mouseRest.y -= 14;
+  // The grip anchor is midway between the two finger pads, on either side of the wheel.
+  const mouseHand = armAt('.mouse-arm', [36.5, 128], [25, 128]);
+  const mouseRest = { x: mouse.offsetLeft + mouse.offsetWidth / 2, y: mouse.offsetTop + mouse.offsetHeight * .81 };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   const keyReachTime = 86;
@@ -156,42 +159,47 @@ function createScene(container, previewMaxScale) {
     scene.style.setProperty('--charm-angle', `${Math.max(-16, Math.min(16, charmAngle))}deg`);
   }
 
-  function handRestOffset(point, weight = 1) {
-    // Resting hands scale with the figure. Device contact stays in desk coordinates.
-    const scale = (figureScale - 1) * (1 - point.contact) * weight;
-    return { x: (point.x - centerX) * scale, y: (point.y - centerY) * scale };
-  }
+  function placeArm(arm, x, y, contact) {
+    const { pivotX, pivotY, shoulderX, shoulderY, sleeveHeight } = arm;
+    const [tipX, tipY] = arm.image.classList.contains('custom') ? arm.customTip : arm.tip;
+    const reachX = tipX - pivotX;
+    const reachY = tipY - pivotY;
+    // Undo enlargement at contact so the finger still lands on the unscaled device.
+    const correction = Math.max(0, 1 - 1 / figureScale) * contact;
+    const targetX = x - (x - centerX) * correction - shoulderX;
+    const targetY = y - (y - centerY) * correction - shoulderY;
+    const turn = Math.atan2(targetY, targetX) - Math.atan2(reachY, reachX);
+    const angle = Math.max(-.42, Math.min(.42, turn * .6));
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const dx = targetX - (cos * reachX - sin * reachY);
+    const dy = targetY - (sin * reachX + cos * reachY);
 
-  function placeArm(arm, handX, handY, handOffset) {
-    const { element, shoulderX, shoulderY } = arm;
-    const offsetX = (shoulderX - centerX) * (figureScale - 1);
-    const offsetY = (shoulderY - centerY) * (figureScale - 1);
-    const reachX = arm.x - shoulderX;
-    const reachY = arm.y - shoulderY;
-    const baseX = handX - shoulderX;
-    const baseY = handY - shoulderY;
-    const targetX = baseX + handOffset.x - offsetX;
-    const targetY = baseY + handOffset.y - offsetY;
-    const baseLength = Math.hypot(reachX, reachY);
-    const width = figureScale * Math.hypot(baseX, baseY) / baseLength;
-    const sourceAngle = Math.atan2(reachY, reachX);
-    // Use the same breath displacement as the torso, with the fingertip fixed in desk space.
-    const y = `calc(${targetY}px - var(--breath-y))`;
-    const reach = `calc(hypot(${targetX}px, ${y}) / ${baseLength}px)`;
-    element.style.transform = `translate(${offsetX}px, calc(${offsetY}px + var(--breath-y)))
-      rotate(atan2(${y}, ${targetX}px)) scale(${reach}, ${width}) rotate(${-sourceAngle}rad)`;
+    // Move the painted hand as one rigid piece. The sleeve meets it across the
+    // entire cut line while the opposite end stays pinned to the breathing shoulder.
+    arm.wrist.style.transform = `matrix(${cos}, ${sin}, ${-sin}, ${cos}, ${dx}, ${dy})`;
+    arm.sleeve.style.transform = `translateY(var(--breath-y)) matrix(${cos}, ${sin},
+      ${-sin + dx / sleeveHeight}, calc(${cos + dy / sleeveHeight} - var(--breath-y) / ${sleeveHeight}px), 0, 0)`;
   }
 
   function poseHands() {
-    placeArm(leftHand, leftHand.point.x, leftHand.point.y, handRestOffset(leftHand.point));
+    const p = mouseProgress;
+    const gripX = mouseRest.x + mouseX, gripY = mouseRest.y + mouseY;
+    // A miniature character travels with the active hand instead of stretching
+    // across a full-size desk. Blend the pivot as each finger lifts or settles.
+    const smallerBy = Math.max(0, 1 - figureScale);
+    const left = leftHand.point, right = rightHand.point;
+    const weight = (1 - p) / Math.max(1, left.contact + right.contact);
+    for (const [axis, center, grip] of [['x', centerX, gripX], ['y', centerY, gripY]]) {
+      const onKeys = (left[axis] - center) * left.contact + (right[axis] - center) * right.contact;
+      scene.style.setProperty('--follow-' + axis, `${smallerBy * (onKeys * weight + (grip - center) * p)}px`);
+    }
+    placeArm(leftHand, left.x, left.y, left.contact);
 
     // Both right-hand poses share one shoulder and travel along one wrist path.
-    const p = mouseProgress;
     const arm = p < .55 ? rightHand : mouseHand;
-    const x = rightHand.point.x + (mouseRest.x + mouseX - rightHand.point.x) * p;
-    const y = rightHand.point.y + (mouseRest.y + mouseY - rightHand.point.y) * p
-      - Math.sin(Math.PI * p) * 24;
-    placeArm(arm, x, y, handRestOffset(rightHand.point, 1 - p));
+    const x = right.x + (gripX - right.x) * p;
+    const y = right.y + (gripY - right.y) * p - Math.sin(Math.PI * p) * 16;
+    placeArm(arm, x, y, right.contact * (1 - p) + p);
     rightHand.element.classList.toggle('pose-inactive', arm !== rightHand);
     mouseHand.element.classList.toggle('pose-inactive', arm !== mouseHand);
   }
@@ -274,11 +282,8 @@ function createScene(container, previewMaxScale) {
     clearKey();
     keyboardLayout = layout;
     scene.classList.toggle('keyboard-tkl', layout === 'tkl');
-    const home = keyPoint(fKey);
-    const dx = home.x - fullHomePoint.x;
-    const dy = home.y - fullHomePoint.y;
-    leftHand.rest = { ...leftRest, x: leftRest.x + dx, y: leftRest.y + dy };
-    rightHand.rest = { ...rightRest, x: rightRest.x + dx, y: rightRest.y + dy };
+    leftHand.rest = homePoint(9);
+    rightHand.rest = homePoint(13);
     for (const hand of typingHands) moveTypingHand(hand, hand.rest, 125);
     poseHands();
   }
@@ -400,8 +405,8 @@ function createScene(container, previewMaxScale) {
   }
 
   function updateBlink(state) {
-    const isCustom = state.custom.includes('head');
-    const frame = isCustom ? state.blinkFrame : defaultBlinkFrame;
+    const importedRig = state.custom.includes('head') || state.characterPreset === 'red-butterfly';
+    const frame = importedRig ? state.blinkFrame : defaultBlinkFrame;
     if (!frame) {
       setOptionalImage(blinkImage, null);
       return;
@@ -415,7 +420,7 @@ function createScene(container, previewMaxScale) {
     blinkImage.style.setProperty('--blink-top', `${100 * top / height}%`);
     blinkImage.style.setProperty('--blink-bottom', `${100 * bottom / height}%`);
     blinkImage.hidden = true;
-    setOptionalImage(blinkImage, isCustom
+    setOptionalImage(blinkImage, importedRig
       ? `pet-image://part/head-blink?v=${state.appearanceVersion}`
       : '../assets/eye-blink.png');
   }
@@ -435,17 +440,21 @@ function createScene(container, previewMaxScale) {
       const scale = state.characterScale / 100;
       if (figureScale !== scale) {
         figureScale = scale;
+        scene.classList.toggle('small-figure', scale < 1);
         scene.style.setProperty('--character-scale', figureScale);
         poseHands();
       }
       if (state.appearanceVersion === version) return;
       version = state.appearanceVersion;
-      if (state.custom.includes('head')) defaultDetails.hidden = true;
+      const butterfly = state.characterPreset === 'red-butterfly';
+      scene.classList.toggle('butterfly-hair', butterfly && !state.custom.includes('head'));
+      if (butterfly || state.custom.includes('head')) defaultDetails.hidden = true;
       for (const part of scene.querySelectorAll('[data-part]')) {
         const name = part.dataset.part;
-        part.classList.toggle('custom', state.custom.includes(name));
+        part.classList.toggle('custom', butterfly || state.custom.includes(name));
         part.src = 'pet-image://part/' + name + '?v=' + version;
       }
+      poseHands();
       updateBlink(state);
     }
   };

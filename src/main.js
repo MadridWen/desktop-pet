@@ -9,13 +9,14 @@ const imagePrompt = require('./image-prompts');
 const createBlinkOverlay = require('./blink-overlay');
 
 const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+const characterPresets = ['blossom', 'red-butterfly'];
 const keyboardLayouts = ['full', 'tkl'];
 const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse', 'head-closed'];
 const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
 const hiddenPetReleaseDelay = 30_000;
-const isPetScale = (value) => Number.isInteger(value) && value >= 75 && value <= 150;
-const isCharacterScale = (value) => Number.isInteger(value) && value >= 80 && value <= 120;
+const isPetScale = (value) => Number.isInteger(value) && value >= 10 && value <= 150;
+const isCharacterScale = (value) => Number.isInteger(value) && value >= 10 && value <= 120;
 const entry = (file) => path.join(__dirname, file);
 const asset = (name) => path.join(__dirname, '..', 'assets', name + '.png');
 const nativePath = app.isPackaged
@@ -55,6 +56,8 @@ function loadConfig() {
     scale: isPetScale(saved?.scale) ? saved.scale : 100,
     characterScale: isCharacterScale(saved?.characterScale) ? saved.characterScale : 100,
     customBlink: saved?.customBlink === true,
+    characterPreset: characterPresets.includes(saved?.characterPreset) ? saved.characterPreset : 'blossom',
+    butterflyBlink: saved?.butterflyBlink === true,
     keyboardLayout: keyboardLayouts.includes(saved?.keyboardLayout) ? saved.keyboardLayout : 'full',
     position: Number.isInteger(position?.x) && Number.isInteger(position?.y) ? position : null
   };
@@ -71,24 +74,52 @@ function saveConfig() {
   }
 }
 
+function usesButterflyPart(part) {
+  return config.characterPreset === 'red-butterfly' && (characterParts.includes(part) || part === 'head-closed');
+}
+
 function partFile(part) {
-  return path.join(dataDir, part + '.png');
+  return path.join(dataDir, (usesButterflyPart(part) ? 'red-butterfly-' : '') + part + '.png');
+}
+
+function bundledPart(part) {
+  if (usesButterflyPart(part)) return asset('characters/red-butterfly/' + part);
+  return characterParts.includes(part) ? asset(part) : null;
+}
+
+function blinkSetting() {
+  return config.characterPreset === 'red-butterfly' ? 'butterflyBlink' : 'customBlink';
+}
+
+function activePartFile(part) {
+  const imported = partFile(part);
+  if ((part !== 'head-closed' || config[blinkSetting()]) && fs.existsSync(imported)) return imported;
+  return bundledPart(part);
+}
+
+function loadActiveBlink() {
+  const useImported = config[blinkSetting()] && fs.existsSync(partFile('head-closed'));
+  const useBundled = usesButterflyPart('head') && !fs.existsSync(partFile('head'));
+  if (!useImported && !useBundled) return null;
+  return createBlinkOverlay(nativeImage.createFromPath(activePartFile('head')),
+    nativeImage.createFromPath(useImported ? partFile('head-closed') : bundledPart('head-closed')));
 }
 
 function state() {
   const custom = parts.filter((part) => fs.existsSync(partFile(part)));
-  const hasCustomBlink = config.customBlink && custom.includes('head') && custom.includes('head-closed');
+  const hasCustomBlink = config[blinkSetting()] && (usesButterflyPart('head') || custom.includes('head'));
   return {
     enabled: config.enabled,
     clickThrough: config.clickThrough,
     showSettingsButton: config.showSettingsButton,
     scale: config.scale,
     characterScale: config.characterScale,
+    characterPreset: config.characterPreset,
     keyboardLayout: config.keyboardLayout,
     status,
     platform: process.platform,
     custom: hasCustomBlink ? custom : custom.filter((part) => part !== 'head-closed'),
-    blinkFrame: (hasCustomBlink && blinkOverlay?.frame) || null,
+    blinkFrame: blinkOverlay?.frame || null,
     appearanceVersion
   };
 }
@@ -427,7 +458,12 @@ function refreshTray() {
 }
 
 function changeOptions(options, requestPermission = false) {
-  const { enabled, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout } = options || {};
+  const { enabled, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
+  if (!choosing && characterPresets.includes(characterPreset) && config.characterPreset !== characterPreset) {
+    config.characterPreset = characterPreset;
+    blinkOverlay = loadActiveBlink();
+    appearanceVersion++;
+  }
   if (typeof enabled === 'boolean') config.enabled = enabled;
   if (typeof clickThrough === 'boolean') {
     config.clickThrough = clickThrough;
@@ -447,7 +483,7 @@ function changeOptions(options, requestPermission = false) {
   if (keyboardLayouts.includes(keyboardLayout)) config.keyboardLayout = keyboardLayout;
   config.onboarded = true;
   if (enabled === undefined && clickThrough === undefined &&
-      showSettingsButton === undefined && keyboardLayout === undefined) {
+      showSettingsButton === undefined && keyboardLayout === undefined && characterPreset === undefined) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveConfig, 250);
     return syncWindows(false);
@@ -458,8 +494,8 @@ function changeOptions(options, requestPermission = false) {
 
 function syncAppearance(part, nextBlinkOverlay = null) {
   if (part === 'head' || part === 'head-closed') {
-    blinkOverlay = nextBlinkOverlay;
-    config.customBlink = Boolean(blinkOverlay);
+    config[blinkSetting()] = Boolean(nextBlinkOverlay);
+    blinkOverlay = nextBlinkOverlay || loadActiveBlink();
     saveConfig();
   }
   appearanceVersion++;
@@ -468,7 +504,7 @@ function syncAppearance(part, nextBlinkOverlay = null) {
 
 async function selectImage(part) {
   if (choosing) return { error: '已有图片选择窗口打开。' };
-  if (part === 'head-closed' && !fs.existsSync(partFile('head'))) return { error: '请先替换头部图片。' };
+  if (part === 'head-closed' && !usesButterflyPart('head') && !fs.existsSync(partFile('head'))) return { error: '请先替换头部图片。' };
   choosing = true;
   try {
     updateSettingsLayer();
@@ -495,7 +531,7 @@ async function selectImage(part) {
       : image;
     let nextBlinkOverlay = null;
     if (part === 'head-closed') {
-      nextBlinkOverlay = createBlinkOverlay(nativeImage.createFromPath(partFile('head')), reduced);
+      nextBlinkOverlay = createBlinkOverlay(nativeImage.createFromPath(activePartFile('head')), reduced);
       if (!nextBlinkOverlay) return { error: '请在睁眼原图上只修改眼睛，保留画布尺寸和头部位置。' };
     }
     const destination = partFile(part);
@@ -525,12 +561,7 @@ function startApp() {
   dataDir = path.join(app.getPath('userData'), 'appearance');
   fs.mkdirSync(dataDir, { recursive: true });
   config = loadConfig();
-  if (config.customBlink) {
-    blinkOverlay = createBlinkOverlay(
-      nativeImage.createFromPath(partFile('head')),
-      nativeImage.createFromPath(partFile('head-closed'))
-    );
-  }
+  blinkOverlay = loadActiveBlink();
   try {
     input = require(nativePath);
   } catch (error) {
@@ -545,9 +576,10 @@ function startApp() {
     if (part === 'head-blink' && url.searchParams.get('v') === String(appearanceVersion)) {
       data = blinkOverlay?.png;
     } else if (parts.includes(part)) {
-      data = await fsp.readFile(partFile(part)).catch((error) => {
+      const file = activePartFile(part);
+      if (file) data = await fsp.readFile(file).catch((error) => {
         if (error.code !== 'ENOENT') console.error('Could not read appearance:', error.message);
-        return characterParts.includes(part) ? fsp.readFile(asset(part)) : null;
+        return null;
       });
     }
     if (!data) return new Response(null, { status: 404 });
@@ -573,7 +605,8 @@ function startApp() {
   route('pet:reset-image', () => [settings], async (_window, part) => {
     if (!parts.includes(part)) return {};
     try {
-      await fsp.rm(partFile(part), { force: true });
+      // Complete a slot reset before a preset switch can change its destination.
+      fs.rmSync(partFile(part), { force: true });
       syncAppearance(part);
       return {};
     } catch {

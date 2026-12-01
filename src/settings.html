@@ -45,13 +45,13 @@
             <div class="scale-row">
               <label for="scale">桌宠大小</label>
               <output for="scale" aria-hidden="true">100%</output>
-              <input type="range" id="scale" min="75" max="150" step="1" value="100" aria-describedby="scale-detail" disabled>
+              <input type="range" id="scale" min="10" max="150" step="1" value="100" aria-describedby="scale-detail" disabled>
               <p class="detail" id="scale-detail">缩放角色、桌面和键鼠</p>
             </div>
             <div class="scale-row">
               <label for="character-scale">人物大小</label>
               <output for="character-scale" aria-hidden="true">100%</output>
-              <input type="range" id="character-scale" min="80" max="120" step="1" value="100" aria-describedby="character-scale-detail" disabled>
+              <input type="range" id="character-scale" min="10" max="120" step="1" value="100" aria-describedby="character-scale-detail" disabled>
               <p class="detail" id="character-scale-detail">缩放角色全身，包括手臂</p>
             </div>
           </div>
@@ -74,12 +74,19 @@
         <section class="settings-panel" id="appearance-panel" role="tabpanel" aria-labelledby="appearance-tab" tabindex="0" hidden>
           <div class="settings-group">
             <h2>角色素材</h2>
+            <div class="appearance-selector">
+              <label for="character-preset">角色套装</label>
+              <select id="character-preset" disabled>
+                <option value="blossom">花影</option>
+                <option value="red-butterfly">红蝶</option>
+              </select>
+            </div>
             <p class="detail">替换素材时建议使用透明 PNG。制作闭眼图时，请只编辑睁眼原图的眼睛区域。</p>
             <ul class="parts" id="character-parts"></ul>
           </div>
           <div class="settings-group">
             <h2>键鼠素材</h2>
-            <div class="keyboard-layout">
+            <div class="appearance-selector">
               <label for="keyboard-layout">键盘布局</label>
               <select id="keyboard-layout" aria-describedby="keyboard-image-detail" disabled>
                 <option value="full">全尺寸（104 键）</option>

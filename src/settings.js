@@ -166,12 +166,15 @@ for (const [part, label] of labels) {
 function renderParts() {
   get('quit').disabled = importing;
   get('keyboard-layout').disabled = !latest || importing;
+  get('character-preset').disabled = !latest || importing;
   if (!latest) return;
+  const butterfly = latest.characterPreset === 'red-butterfly';
   for (const [part, row] of rows) {
     const name = imagePart(part);
     const custom = latest.custom.includes(name);
-    const requiresHead = part === 'head-closed' && !latest.custom.includes('head');
-    row.image.hidden = (part === 'keyboard' || part === 'mouse' || part === 'head-closed') && !custom;
+    const requiresHead = part === 'head-closed' && !butterfly && !latest.custom.includes('head');
+    row.image.hidden = ((part === 'keyboard' || part === 'mouse') && !custom)
+      || (part === 'head-closed' && !custom && !latest.blinkFrame);
     if (row.image.hidden) {
       row.image.removeAttribute('src');
     } else {
@@ -180,10 +183,11 @@ function renderParts() {
     }
     row.detail.textContent = custom ? '自定义图片' : '默认素材';
     if (part === 'head-closed') {
-      if (custom) row.detail.textContent = latest.blinkFrame ? '已启用眨眼' : '需重新导入';
+      if (latest.blinkFrame) row.detail.textContent = '已启用眨眼';
+      else if (custom) row.detail.textContent = '需重新导入';
       else row.detail.textContent = requiresHead ? '先替换头部' : '尚未导入';
     }
-    row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || (part === 'keyboard-hand' && custom));
+    row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || (part === 'keyboard-hand' && (butterfly || custom)));
     row.copy.disabled = importing;
     row.replace.disabled = importing || requiresHead;
     row.restore.hidden = !custom;
@@ -226,12 +230,15 @@ function update(state) {
   updateClickThrough(state);
   updateSettingsButton(state);
   get('keyboard-layout').value = state.keyboardLayout;
+  get('character-preset').value = state.characterPreset;
 }
 
 get('show-pet').addEventListener('click', () => action(api.showPet));
 get('quit').addEventListener('click', () => action(api.quit));
 get('keyboard-layout').addEventListener('change', (event) =>
   action(() => api.setOptions({ keyboardLayout: event.target.value })));
+get('character-preset').addEventListener('change', (event) =>
+  action(() => api.setOptions({ characterPreset: event.target.value })));
 get('reset-position').addEventListener('click', () => action(api.resetPosition));
 get('open-permission').addEventListener('click', () => action(api.permissionSettings));
 get('check-permission').addEventListener('click', () => action(api.checkPermission));

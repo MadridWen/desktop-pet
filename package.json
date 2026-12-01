@@ -25,6 +25,7 @@
     "files": [
       "src/**/*",
       "assets/*.png",
+      "assets/characters/red-butterfly/*.png",
       "package.json"
     ],
     "extraResources": [
