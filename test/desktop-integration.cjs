@@ -57,6 +57,33 @@ async function runDesktop() {
   await until('pet', () => find('pet.html')?.isVisible());
   const pet = find('pet.html');
   const getState = () => pet.webContents.executeJavaScript('deskPet.getState()');
+  if (process.platform === 'win32') {
+    await pet.webContents.executeJavaScript('deskPet.openSettings()');
+    await until('settings window', () => find('settings.html')?.isVisible());
+    const ui = script => find('settings.html').webContents.executeJavaScript(script);
+    const toggle = "document.getElementById('launch-at-login')";
+    const item = () => app.getLoginItemSettings({ path: process.execPath }).launchItems
+      .find(entry => entry.scope === 'user' && entry.name === 'Blossom Desk Pet (Development)');
+    assert.equal(item(), undefined, 'the test runner should start with a clean login item');
+    try {
+      await until('startup toggle ready', () => ui('!' + toggle + '.disabled'));
+      assert.equal(await ui(toggle + '.checked'), false);
+      await ui(toggle + '.click()');
+      await until('registered login item', () => item()?.enabled);
+      assert.deepEqual(item().args, [app.getAppPath()]);
+      find('settings.html').close();
+      await until('settings closed', () => !find('settings.html'));
+      await pet.webContents.executeJavaScript('deskPet.openSettings()');
+      await until('reopened settings', () => find('settings.html')?.isVisible());
+      await until('persisted startup switch', () => ui(toggle + '.checked && !' + toggle + '.disabled'));
+      await ui(toggle + '.click()');
+      await until('login item removed', () => !item());
+      find('settings.html').close();
+      console.log('PASS Windows settings switch registered and removed the current user login item');
+    } finally {
+      app.setLoginItemSettings({ name: 'Blossom Desk Pet (Development)', openAtLogin: false });
+    }
+  }
   const child = spawn(process.execPath, [...(process.platform === 'linux' ? ['--no-sandbox'] : []),
     '--force-renderer-accessibility', __filename, '--field-fixture'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const messages = [];

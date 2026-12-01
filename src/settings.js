@@ -212,6 +212,42 @@ function bindToggle(id, option) {
   };
 }
 
+const loginToggle = get('launch-at-login');
+const loginDetail = get('launch-at-login-detail');
+const defaultLoginDetail = loginDetail.textContent;
+const loginDetails = {
+  approval: '请在「系统设置 → 通用 → 登录项」允许 Blossom Desk Pet。',
+  'needs-install': '请将花影桌宠安装到「应用程序」后再开启。',
+  'other-copy': '登录项指向另一份桌宠。关闭后重新开启，即可改用当前位置。',
+  unavailable: '当前系统不支持开机自启动。'
+};
+let loginBusy = false;
+let loginChecked = false;
+
+async function syncLogin(enabled) {
+  if (loginBusy) return;
+  loginBusy = true;
+  loginToggle.disabled = true;
+  try {
+    const status = enabled === undefined ? await api.getLaunchAtLogin() : await api.setLaunchAtLogin(enabled);
+    loginChecked = ['on', 'approval', 'other-copy'].includes(status);
+    loginDetail.textContent = loginDetails[status] || defaultLoginDetail;
+    loginToggle.disabled = status === 'needs-install' || status === 'unavailable';
+    if (enabled !== undefined && enabled !== loginChecked) report('系统未能更新开机自启动设置。');
+  } catch (error) {
+    console.error('Could not access launch at login:', error);
+    loginDetail.textContent = '无法读取系统登录项。重新打开设置可重试。';
+    if (enabled !== undefined) report('开机自启动设置未完成。');
+  } finally {
+    loginToggle.checked = loginChecked;
+    loginBusy = false;
+  }
+}
+
+loginToggle.addEventListener('change', () => syncLogin(loginToggle.checked));
+window.addEventListener('focus', () => syncLogin());
+syncLogin();
+
 const updateClickThrough = bindToggle('click-through', 'clickThrough');
 const updateFullscreen = bindToggle('hide-on-fullscreen', 'hideOnFullscreen');
 const updatePrivacy = bindToggle('privacy-input', 'privacyInput');

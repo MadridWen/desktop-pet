@@ -8,6 +8,7 @@ const path = require('node:path');
 const imagePrompt = require('./image-prompts');
 const createBlinkOverlay = require('./blink-overlay');
 const cachedBlink = require('./blink-cache');
+const launchAtLogin = require('./launch-at-login');
 
 const { characterParts, characterPresets, blinkSetting, isCharacterScale, loadOutfits, partPath, copyOutfit } = require('./outfits');
 const keyboardLayouts = ['full', 'tkl'];
@@ -772,6 +773,16 @@ function startApp() {
   route('pet:get-state', () => [pet, settings], state);
   route('pet:get-scene-active', () => [pet, settings], isSceneActive);
   route('pet:open-settings', () => [pet], showSettings);
+  route('pet:get-launch-at-login', () => [settings], () => launchAtLogin(app));
+  route('pet:set-launch-at-login', () => [settings], (_window, enabled) => {
+    if (typeof enabled !== 'boolean') throw new TypeError('Expected a boolean');
+    const status = launchAtLogin(app, enabled);
+    if (!config.onboarded && (status === 'on' || status === 'approval')) {
+      config.onboarded = true;
+      saveConfig();
+    }
+    return status;
+  });
   route('pet:quit', () => [settings], () => app.quit());
   route('pet:set-options', () => [settings], (_window, options) => changeOptions(options, true));
   route('pet:copy-image-prompt', () => [settings], (_window, part) => {

@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('deskPet', Object.freeze({
   onActivity: (callback) => listen('pet:activity', callback),
   onReset: (callback) => listen('pet:reset', callback),
   openSettings: () => ipcRenderer.invoke('pet:open-settings'),
+  getLaunchAtLogin: () => ipcRenderer.invoke('pet:get-launch-at-login'),
+  setLaunchAtLogin: enabled => ipcRenderer.invoke('pet:set-launch-at-login', enabled),
   quit: () => ipcRenderer.invoke('pet:quit'),
   setOptions: (options) => ipcRenderer.invoke('pet:set-options', options),
   copyImagePrompt: (part) => ipcRenderer.invoke('pet:copy-image-prompt', part),
