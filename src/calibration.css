@@ -1,0 +1,14 @@
+.calibration-select, .calibration-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.calibration-select { margin-top: 10px; }
+#calibration-editor { width: min(700px, 92vw); max-height: 90vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--surface); color: inherit; }
+#calibration-editor::backdrop { background: #11121bc9; }
+.calibration-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 12px 0; }
+.calibration-panes figure { min-width: 0; }
+.calibration-panes figcaption { text-align: center; margin-bottom: 10px; }
+.calibration-board { position: relative; width: min(100%, calc(38vh * var(--image-ratio))); margin: 0 auto; aspect-ratio: var(--image-ratio); background: repeating-conic-gradient(#3b3d4d 0 25%, #343645 0 50%) 0 0 / 16px 16px; }
+.calibration-board canvas { display: block; width: 100%; height: 100%; }
+.calibration-marker { position: absolute; transform: translate(-50%,-50%); display: grid; place-content: center; height: 24px; width: 24px; padding: 0; border-radius: 50%; background: #ffe1a9; border: 2px solid #4f3348; color: #372333; font-weight: bold; touch-action: none; cursor: grab; }
+.calibration-marker:active { cursor: grabbing; }
+#calibration-message { color: #ffc2bf; }
+.calibration-actions { margin-top: 14px; justify-content: flex-end; }
+#calibration-default { margin-right: auto; }

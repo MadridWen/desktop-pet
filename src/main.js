@@ -5,7 +5,13 @@ const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage,
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { deviceParts, validDeviceSetId, devicePartFile, maxPackBytes, encodePack, decodePack, installPack } = require('./outfit-pack');
 const imagePrompt = require('./image-prompts');
+const characterTemplate = require('./character-template');
+const calibration = require('./calibration');
+const partGuides = require('./part-guides');
+const { decodeImportImage, maxImageBytes, inspectEyePair, cropEyePair } = require('./image-import');
 const createBlinkOverlay = require('./blink-overlay');
 const cachedBlink = require('./blink-cache');
 const launchAtLogin = require('./launch-at-login');
@@ -30,6 +36,7 @@ const nativePath = app.isPackaged
 let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, lastPoint;
 let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
 let editingAppearance = false;
+let outfitPackDraft;
 let dozeTimer, lastActivityAt, dozing = false;
 let eyesCovered = false, coverUntil = 0, secureInput = false, nextSecureCheck = 0;
 let fullscreenTimer, autoHidden = false, pendingOnboarding = false;
@@ -37,6 +44,8 @@ let petReady = false;
 let petRequested = false;
 let choosing = false;
 let blinkOverlay, butterflyOverlay;
+let imageDraft;
+let nextDraftId = 0;
 let quitting = false;
 let locked = false;
 let sleeping = false;
@@ -65,6 +74,8 @@ function loadConfig() {
     scale: isPetScale(saved?.scale) ? saved.scale : 100,
     privacyInput: saved?.privacyInput === true,
     ...loadOutfits(saved),
+    deviceSetId: validDeviceSetId(saved?.deviceSetId) ? saved.deviceSetId : null,
+    deviceCalibration: calibration.cleanCalibrationMap(saved?.deviceCalibration, calibration.deviceParts),
     keyboardLayout: keyboardLayouts.includes(saved?.keyboardLayout) ? saved.keyboardLayout : 'full',
     position: Number.isInteger(position?.x) && Number.isInteger(position?.y) ? position : null
   };
@@ -87,11 +98,38 @@ function currentOutfit() {
   return config.outfits.find(outfit => outfit.id === config.outfitId);
 }
 
+function activeCalibration() {
+  const outfit = currentOutfit();
+  return { ...config.deviceCalibration, ...outfit.calibration?.[outfit.characterPreset] };
+}
+
+function setCalibration(part, points, version) {
+  if (version !== appearanceVersion || !fs.existsSync(partFile(part))) {
+    return { error: '这张素材已更换，请重新打开校准。' };
+  }
+  if (points !== null && !calibration.valid(part, points)) return { error: '请按标记顺序拉开两个定位点。' };
+  const outfit = currentOutfit();
+  const map = calibration.isDevice(part) ? config.deviceCalibration
+    : (outfit.calibration[outfit.characterPreset] ??= {});
+  const previous = map[part];
+  if (points === null) delete map[part];
+  else map[part] = points;
+  if (!saveConfig()) {
+    if (previous) map[part] = previous;
+    else delete map[part];
+    return { error: '校准保存失败，请重试。' };
+  }
+  appearanceVersion++;
+  syncWindows();
+  return {};
+}
+
 function usesButterflyPart(part) {
   return currentOutfit().characterPreset === 'red-butterfly' && (characterParts.includes(part) || part === 'head-closed');
 }
 
 function partFile(part) {
+  if (deviceParts.includes(part)) return devicePartFile(dataDir, config.deviceSetId, part);
   return partPath(dataDir, config.outfitId, part, currentOutfit().characterPreset);
 }
 
@@ -116,6 +154,10 @@ function loadActiveBlink(imported = null) {
       nativeImage.createFromPath(open), nativeImage.createFromPath(closed)), imported);
   }
   if (!usesButterflyPart('head') || fs.existsSync(partFile('head'))) return null;
+  return bundledButterflyBlink();
+}
+
+function bundledButterflyBlink() {
   // Generated from the two bundled 800 × 688 Red Butterfly head images.
   return butterflyOverlay ||= {
     frame: { width: 800, height: 688, top: 439, bottom: 511 },
@@ -148,6 +190,159 @@ function saveOutfit(name) {
   return { error: '造型保存失败，请重试。' };
 }
 
+async function writeExportFile(file, data) {
+  const temporary = path.join(path.dirname(file), '.blossom-' + randomUUID() + '.tmp');
+  try {
+    await fsp.writeFile(temporary, data, { flag: 'wx' });
+    await fsp.rename(temporary, file);
+  } finally {
+    await fsp.rm(temporary, { force: true });
+  }
+}
+
+async function exportImageTemplate(part, rendered) {
+  if (!parts.includes(part)) return { error: '没有找到这个部件的模板。' };
+  if (choosing) return { error: '已有文件选择窗口打开。' };
+  const owner = settings;
+  const guide = partGuides[part];
+  choosing = true;
+  try {
+    updateSettingsLayer();
+    let data;
+    if (deviceParts.includes(part)) {
+      if (!(rendered instanceof Uint8Array) || rendered.byteLength > 2 * 1024 * 1024) {
+        return { error: '无法生成设备模板。' };
+      }
+      const png = Buffer.from(rendered);
+      if (png.length < 24 || png.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
+          png.readUInt32BE(16) !== guide.width || png.readUInt32BE(20) !== guide.height) {
+        return { error: '设备模板尺寸无效。' };
+      }
+      data = png;
+    } else if (part === 'head-closed') {
+      data = await fsp.readFile(activePartFile('head'));
+    } else {
+      data = characterTemplate(part, asset);
+    }
+    const name = part === 'head-closed' ? '闭眼制作-当前睁眼原图' : guide.label + '-参考模板';
+    const choice = await dialog.showSaveDialog(owner, {
+      title: '导出参考模板', defaultPath: name + '.png', filters: [{ name: 'PNG', extensions: ['png'] }]
+    });
+    if (choice.canceled || !choice.filePath || settings !== owner) return {};
+    await writeExportFile(choice.filePath, data);
+    return { saved: true };
+  } catch (error) {
+    console.error('Could not export image template:', error.message);
+    return { error: '模板导出失败，请重试。' };
+  } finally {
+    choosing = false;
+    updateSettingsLayer();
+  }
+}
+
+async function chooseOutfitPack(exporting) {
+  if (choosing) return { error: '已有文件选择窗口打开。' };
+  const owner = settings;
+  choosing = true;
+  outfitPackDraft = null;
+  const filters = [{ name: '花影造型包', extensions: ['blossom'] }];
+  try {
+    updateSettingsLayer();
+    if (exporting) {
+      const outfit = currentOutfit();
+      const safeName = outfit.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+      const choice = await dialog.showSaveDialog(owner, {
+        title: '导出造型包', defaultPath: safeName + '.blossom', filters
+      });
+      if (choice.canceled || !choice.filePath || settings !== owner) return {};
+      const json = JSON.stringify(encodePack(dataDir, outfit, config));
+      if (Buffer.byteLength(json) > maxPackBytes) return { error: '造型包不得超过 100 MB。' };
+      await writeExportFile(choice.filePath, json);
+      return { saved: true };
+    }
+    const choice = await dialog.showOpenDialog(owner, { title: '导入造型包', properties: ['openFile'], filters });
+    if (choice.canceled) return {};
+    const [file] = choice.filePaths;
+    const stat = await fsp.stat(file);
+    if (!stat.isFile() || stat.size > maxPackBytes) return { error: '请选择 100 MB 以内的造型包。' };
+    const contents = await fsp.readFile(file, 'utf8');
+    if (settings !== owner || owner.isDestroyed()) return {};
+    let pack;
+    try {
+      pack = decodePack(contents, decodeImportImage, (preset, images) => {
+        const open = images.head ? nativeImage.createFromBuffer(images.head)
+          : nativeImage.createFromPath(asset('characters/red-butterfly/head'));
+        return createBlinkOverlay(open, nativeImage.createFromBuffer(images['head-closed']));
+      });
+    } catch (error) { return { error: error.message }; }
+    const token = randomUUID();
+    outfitPackDraft = { token, pack };
+    const presets = {};
+    for (const [preset, group] of Object.entries(pack.presets)) {
+      const builtIn = preset === 'red-butterfly' && !group.images.head ? bundledButterflyBlink() : null;
+      presets[preset] = { parts: Object.keys(group.images), calibration: group.calibration,
+        blinkFrame: (group.blink || builtIn)?.frame || null };
+    }
+    return { token, name: pack.name, characterPreset: pack.characterPreset, characterScale: pack.characterScale,
+      presets, devices: { parts: Object.keys(pack.devices.images), calibration: pack.devices.calibration,
+        keyboardLayout: pack.devices.keyboardLayout } };
+  } catch (error) {
+    console.error('Could not open or save outfit pack:', error.message);
+    return { error: exporting ? '造型包导出失败，请检查保存位置。' : '无法打开造型包，请检查文件。' };
+  } finally {
+    choosing = false;
+    updateSettingsLayer();
+  }
+}
+
+function appearanceImageResponse(part, png, markers) {
+  if (!png) return new Response(null, { status: 404 });
+  const svg = markers && partGuides[part] && calibration.svg(part, partGuides[part], markers, png);
+  const type = svg ? 'image/svg+xml' : 'image/png';
+  return new Response(svg || png, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } });
+}
+
+function outfitPackImage(url) {
+  const [, token, preset, part] = url.pathname.split('/');
+  if (!outfitPackDraft || token !== outfitPackDraft.token || !characterPresets.includes(preset)) return new Response(null, { status: 404 });
+  const { pack } = outfitPackDraft;
+  const group = deviceParts.includes(part) ? pack.devices : pack.presets[preset];
+  const png = part === 'head-blink' ? group.blink?.png : Object.hasOwn(group.images, part) && group.images[part];
+  return appearanceImageResponse(part, png, group.calibration[part]);
+}
+
+function finishOutfitPack(token, name, devices) {
+  if (!outfitPackDraft || token !== outfitPackDraft.token) return { error: '请选择要导入的造型包。' };
+  const label = typeof name === 'string' ? name.trim() : '';
+  if (!label || label.length > 32) return { error: '请输入 1 至 32 个字符的造型名称。' };
+  if (config.outfits.some(item => item.name === label)) return { error: '已有同名造型，请为新造型改名。' };
+  const { pack } = outfitPackDraft;
+  const previous = config;
+  const replaceDevices = devices === true;
+  try {
+    installPack(dataDir, pack, label, replaceDevices, (outfit, deviceSetId) => {
+      config = { ...previous, outfitId: outfit.id, outfits: [...previous.outfits, outfit] };
+      if (replaceDevices) Object.assign(config, { deviceSetId, deviceCalibration: pack.devices.calibration,
+        keyboardLayout: pack.devices.keyboardLayout });
+      if (saveConfig()) return true;
+      config = previous;
+      return false;
+    });
+  } catch (error) {
+    console.error('Could not install outfit pack:', error.message);
+    return { error: '造型包保存失败，请检查存储空间后重试。' };
+  }
+  outfitPackDraft = null;
+  blinkOverlay = loadActiveBlink(pack.presets[pack.characterPreset].blink);
+  appearanceVersion++;
+  syncWindows();
+  if (replaceDevices && validDeviceSetId(previous.deviceSetId)) {
+    const old = path.dirname(devicePartFile(dataDir, previous.deviceSetId, 'mouse'));
+    fsp.rm(old, { recursive: true, force: true }).catch(error => console.error('Could not clean old devices:', error.message));
+  }
+  return { saved: true };
+}
+
 function switchOutfit(id) {
   const outfit = config.outfits.find(item => item.id === id);
   if (!outfit) return { error: '没有找到这个造型。' };
@@ -171,6 +366,7 @@ function state() {
     keyboardLayout: config.keyboardLayout,
     outfitId: config.outfitId,
     outfits: config.outfits.map(({ id, name }) => ({ id, name })),
+    calibration: activeCalibration(),
     privacyInput: config.privacyInput,
     eyesCovered,
     dozing,
@@ -574,7 +770,10 @@ function showSettings() {
   settings.on('focus', () => {
     if (status === 'permission') updateListening();
   });
+  window.webContents.on('did-start-loading', () => { imageDraft = null; outfitPackDraft = null; });
   settings.on('closed', () => {
+    outfitPackDraft = null;
+    imageDraft = null;
     settings = null;
     if (!config.onboarded) {
       config.onboarded = true;
@@ -654,6 +853,12 @@ function changeOptions(options, requestPermission = false) {
 }
 
 function syncAppearance(part, nextBlinkOverlay = null) {
+  const outfitCalibration = currentOutfit().calibration?.[currentOutfit().characterPreset];
+  const markers = calibration.isDevice(part) ? config.deviceCalibration : outfitCalibration;
+  if (markers && Object.hasOwn(markers, part)) {
+    delete markers[part];
+    saveConfig();
+  }
   if (part === 'head' || part === 'head-closed') {
     const outfit = currentOutfit();
     outfit[blinkSetting(outfit.characterPreset)] = Boolean(nextBlinkOverlay);
@@ -668,45 +873,77 @@ async function selectImage(part) {
   if (choosing) return { error: '已有图片选择窗口打开。' };
   if (part === 'head-closed' && !usesButterflyPart('head') && !fs.existsSync(partFile('head'))) return { error: '请先替换头部图片。' };
   choosing = true;
+  imageDraft = null;
+  const owner = settings;
   try {
     updateSettingsLayer();
-    const result = await dialog.showOpenDialog(settings, {
+    const result = await dialog.showOpenDialog(owner, {
       title: '选择桌宠部件图片',
       properties: ['openFile'],
       filters: [{ name: 'PNG / JPEG', extensions: ['png', 'jpg', 'jpeg'] }]
     });
     if (result.canceled) return {};
     const [file] = result.filePaths;
-    if ((await fsp.stat(file)).size > 12 * 1024 * 1024) {
-      return { error: '图片需小于 12 MB。' };
-    }
+    if ((await fsp.stat(file)).size > maxImageBytes) return { error: '图片不能超过 12 MB。' };
     const buffer = await fsp.readFile(file);
-    const png = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    const jpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    if (!png && !jpeg) return { error: '请选择有效的 PNG 或 JPEG 图片。' };
+    if (settings !== owner || owner.isDestroyed()) return {};
 
-    const image = nativeImage.createFromBuffer(buffer);
-    if (image.isEmpty()) return { error: '无法读取这张图片。' };
-    const { width, height } = image.getSize();
-    const reduced = Math.max(width, height) > 1024
-      ? image.resize(width >= height ? { width: 1024 } : { height: 1024 })
-      : image;
-    let nextBlinkOverlay = null;
-    if (part === 'head-closed') {
-      nextBlinkOverlay = createBlinkOverlay(nativeImage.createFromPath(activePartFile('head')), reduced);
-      if (!nextBlinkOverlay) return { error: '请在睁眼原图上只修改眼睛，保留画布尺寸和头部位置。' };
+    let image, eyes;
+    try {
+      image = decodeImportImage(buffer);
+      if (part === 'head-closed') eyes = inspectEyePair(nativeImage.createFromPath(activePartFile('head')), image);
+    } catch (error) {
+      return { error: error.message };
     }
-    const destination = partFile(part);
-    await fsp.writeFile(destination + '.tmp', reduced.toPNG());
-    await fsp.rename(destination + '.tmp', destination);
-    syncAppearance(part, nextBlinkOverlay);
-    return {};
+    const id = String(++nextDraftId);
+    imageDraft = { id, part, version: appearanceVersion, png: image.toPNG(), eyes, revision: 0 };
+    return { id, filename: path.basename(file), ...image.getSize() };
   } catch (error) {
-    console.error('Could not import image:', error.message);
-    return { error: '图片保存失败，请重试。' };
+    console.error('Could not open image:', error.message);
+    return { error: '图片读取失败，请重新选择。' };
   } finally {
     choosing = false;
     updateSettingsLayer();
+  }
+}
+
+function selectEyeRegions(id, boxes) {
+  if (!imageDraft?.eyes || imageDraft.id !== id || imageDraft.version !== appearanceVersion) {
+    return { error: '当前造型已更改，请重新选择图片。' };
+  }
+  imageDraft.selection = cropEyePair(imageDraft.eyes, boxes);
+  imageDraft.revision++;
+  return { revision: imageDraft.revision, blinkFrame: imageDraft.selection?.blink.frame ?? null };
+}
+
+function imageDraftBytes(url) {
+  if (!imageDraft || url.searchParams.get('id') !== imageDraft.id || imageDraft.version !== appearanceVersion) return null;
+  if (url.pathname === '/image') return imageDraft.png;
+  if (url.pathname === '/difference') return imageDraft.eyes?.heat;
+  if (url.pathname === '/blink' && url.searchParams.get('r') === String(imageDraft.revision)) {
+    return imageDraft.selection?.blink.png;
+  }
+  return null;
+}
+
+async function commitImage(id, revision) {
+  const draft = imageDraft;
+  if (!draft || draft.id !== id || draft.version !== appearanceVersion) {
+    return { error: '当前造型已更改，请重新选择图片。' };
+  }
+  if (draft.eyes && (!draft.selection || revision !== draft.revision)) {
+    return { error: '请先调整双眼选区，再确认眨眼预览。' };
+  }
+  const destination = partFile(draft.part);
+  try {
+    await fsp.writeFile(destination + '.tmp', draft.selection?.png ?? draft.png);
+    await fsp.rename(destination + '.tmp', destination);
+    syncAppearance(draft.part, draft.selection?.blink);
+    imageDraft = null;
+    return {};
+  } catch (error) {
+    console.error('Could not save image:', error.message);
+    return { error: '图片保存失败，请重试。' };
   }
 }
 
@@ -746,10 +983,13 @@ function startApp() {
 
   protocol.handle('pet-image', async (request) => {
     const url = new URL(request.url);
+    if (url.hostname === 'outfit') return outfitPackImage(url);
+    if (url.hostname === 'draft') return appearanceImageResponse(null, imageDraftBytes(url));
     const part = url.pathname.slice(1);
     if (url.hostname !== 'part' || url.searchParams.get('v') !== String(appearanceVersion)) {
       return new Response(null, { status: 404 });
     }
+    const markers = url.searchParams.has('raw') ? null : activeCalibration()[part];
     let data;
     if (part === 'head-blink') {
       data = blinkOverlay?.png;
@@ -760,8 +1000,7 @@ function startApp() {
         return null;
       });
     }
-    if (!data) return new Response(null, { status: 404 });
-    return new Response(data, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
+    return appearanceImageResponse(part, data, markers);
   });
 
   Menu.setApplicationMenu(null);
@@ -785,12 +1024,30 @@ function startApp() {
   });
   route('pet:quit', () => [settings], () => app.quit());
   route('pet:set-options', () => [settings], (_window, options) => changeOptions(options, true));
+  appearanceRoute('pet:export-image-template', exportImageTemplate);
   route('pet:copy-image-prompt', () => [settings], (_window, part) => {
     if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
     return clipboard.writeText(imagePrompt(part));
   });
   appearanceRoute('pet:save-outfit', saveOutfit);
+  appearanceRoute('pet:calibrate-image', (part, points, version) => {
+    if (!calibration.characterParts.includes(part) && !calibration.deviceParts.includes(part)) {
+      return { error: '此部件没有定位点。' };
+    }
+    return setCalibration(part, points, version);
+  });
   appearanceRoute('pet:switch-outfit', switchOutfit);
+  appearanceRoute('pet:export-outfit-pack', () => chooseOutfitPack(true));
+  appearanceRoute('pet:begin-outfit-pack', () => chooseOutfitPack(false));
+  appearanceRoute('pet:finish-outfit-pack', finishOutfitPack);
+  appearanceRoute('pet:cancel-outfit-pack', token => {
+    if (outfitPackDraft?.token === token) outfitPackDraft = null;
+  });
+  route('pet:select-eye-regions', () => [settings], (_window, id, boxes) => selectEyeRegions(id, boxes));
+  route('pet:cancel-image', () => [settings], (_window, id) => {
+    if (imageDraft?.id === id) imageDraft = null;
+  });
+  appearanceRoute('pet:commit-image', commitImage);
   appearanceRoute('pet:change-image', part => parts.includes(part) ? selectImage(part) : {});
   appearanceRoute('pet:reset-image', async part => {
     if (!parts.includes(part)) return {};

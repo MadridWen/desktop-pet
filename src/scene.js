@@ -3,7 +3,7 @@
 // The bundled eye overlay is painted on the default head's 400 × 448 canvas.
 const defaultBlinkFrame = { width: 400, height: 448, top: 224, bottom: 282 };
 
-function createScene(container, previewMaxScale) {
+function createScene(container, previewMaxScale, imageUrl) {
   function armMarkup(pose, part) {
     const image = `<img class="part ${part}" data-part="${part}" alt="">`;
     const folded = part === 'mouse-hand' ? '' : `<div class="folded-arm">
@@ -493,15 +493,21 @@ function createScene(container, previewMaxScale) {
     const fit = Math.min(container.clientWidth / scene.offsetWidth, container.clientHeight / scene.offsetHeight);
     scene.style.transform = 'translate(-50%, -50%) scale(' + fit * previewScale + ')';
   };
-  new ResizeObserver(resize).observe(container);
-  reducedMotion.addEventListener('change', () => {
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  const motionChanged = () => {
     if (reducedMotion.matches) reset();
-  });
+  };
+  reducedMotion.addEventListener('change', motionChanged);
   resize();
   poseHands();
 
+  function partUrl(part, state) {
+    return imageUrl?.(part, state) ?? 'pet-image://part/' + part + '?v=' + state.appearanceVersion;
+  }
+
   function customImageUrl(part, state) {
-    return state.custom.includes(part) ? 'pet-image://part/' + part + '?v=' + state.appearanceVersion : null;
+    return state.custom.includes(part) ? partUrl(part, state) : null;
   }
 
   function setOptionalImage(image, url) {
@@ -526,9 +532,8 @@ function createScene(container, previewMaxScale) {
     blinkImage.style.height = `${height * fit}px`;
     blinkImage.style.setProperty('--blink-top', `${100 * top / height}%`);
     blinkImage.style.setProperty('--blink-bottom', `${100 * bottom / height}%`);
-    blinkImage.hidden = true;
     setOptionalImage(blinkImage, importedRig
-      ? `pet-image://part/head-blink?v=${state.appearanceVersion}`
+      ? partUrl('head-blink', state)
       : '../assets/eye-blink.png');
   }
 
@@ -568,6 +573,13 @@ function createScene(container, previewMaxScale) {
   }
 
   return {
+    destroy() {
+      observer.disconnect();
+      reducedMotion.removeEventListener('change', motionChanged);
+      sceneActive = false;
+      reset();
+      scene.remove();
+    },
     setDozing,
     setCoverEyes,
     animate,
@@ -606,7 +618,7 @@ function createScene(container, previewMaxScale) {
       for (const part of scene.querySelectorAll('[data-part]')) {
         const name = part.dataset.part;
         part.classList.toggle('custom', butterfly || state.custom.includes(name));
-        part.src = 'pet-image://part/' + name + '?v=' + version;
+        part.src = partUrl(name, state);
       }
       poseHands();
       updateBlink(state);

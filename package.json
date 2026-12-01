@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "build:native": "node-gyp rebuild --directory=native",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/keyboard.js && node --check src/arm-mesh.js && node --check src/scene.js && node --check src/pet.js && node --check src/settings.js && node --check src/image-prompts.js && node --check src/blink-overlay.js && node --check src/outfits.js && node --check test/desktop-integration.cjs && node --test test/outfits.test.js test/blink-cache.test.js test/launch-at-login.test.js",
+    "check": "node scripts/check.cjs",
     "package": "npm run build:native && electron-builder --publish never"
   },
   "devDependencies": {

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { cleanOutfitCalibration } = require('./calibration');
 
 const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
 const characterPresets = ['blossom', 'red-butterfly'];
@@ -15,6 +16,7 @@ function appearanceSettings(saved) {
   return {
     characterScale: isCharacterScale(saved?.characterScale) ? saved.characterScale : 100,
     characterPreset: characterPresets.includes(saved?.characterPreset) ? saved.characterPreset : 'blossom',
+    calibration: cleanOutfitCalibration(saved?.calibration),
     customBlink: saved?.customBlink === true,
     butterflyBlink: saved?.butterflyBlink === true
   };
@@ -47,7 +49,7 @@ function partPath(root, id, part, preset = 'blossom') {
 }
 
 function copyOutfit(root, source, name) {
-  const outfit = { ...source, id: randomUUID(), name };
+  const outfit = { ...source, id: randomUUID(), name, calibration: cleanOutfitCalibration(source.calibration) };
   const dir = path.dirname(partPath(root, outfit.id, 'head'));
   fs.mkdirSync(dir, { recursive: true });
   try {

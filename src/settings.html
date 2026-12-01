@@ -8,9 +8,19 @@
   <link rel="stylesheet" href="scene.css">
   <link rel="stylesheet" href="default-character.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="outfit-pack.css">
+  <link rel="stylesheet" href="calibration.css">
+  <link rel="stylesheet" href="import-review.css">
+  <script defer src="part-guides.js"></script>
   <script defer src="keyboard.js"></script>
+  <script defer src="image-templates.js"></script>
   <script defer src="arm-mesh.js"></script>
   <script defer src="scene.js"></script>
+  <script defer src="calibration.js"></script>
+  <script defer src="calibration-editor.js"></script>
+  <script defer src="preview-actions.js"></script>
+  <script defer src="import-review.js"></script>
+  <script defer src="outfit-pack-ui.js"></script>
   <script defer src="settings.js"></script>
 </head>
 <body>
@@ -31,6 +41,12 @@
         <figcaption id="preview-label">实时预览</figcaption>
         <div class="preview-backdrop" aria-hidden="true"></div>
         <div id="preview"></div>
+        <div id="preview-actions" role="group" aria-label="试播桌宠动作">
+          <button type="button" class="outlined" data-action="typing" disabled>打字</button>
+          <button type="button" class="outlined" data-action="mouse" disabled>握鼠标</button>
+          <button type="button" class="outlined" data-action="blink" disabled>眨眼</button>
+          <button type="button" class="outlined" data-action="cover" disabled>捂眼</button>
+        </div>
       </figure>
 
       <div class="configuration">
@@ -91,6 +107,10 @@
               <input id="outfit-name" type="text" placeholder="新造型名称" aria-label="新造型名称" maxlength="32" required>
               <button type="submit" class="outlined" disabled>另存当前造型</button>
             </form>
+            <div class="outfit-pack-actions">
+              <button id="import-outfit-pack" type="button" class="outlined" disabled>导入造型包</button>
+              <button id="export-outfit-pack" type="button" class="outlined" disabled>导出造型包</button>
+            </div>
             <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
           </div>
           <div class="settings-group">
@@ -117,6 +137,14 @@
             <p class="detail" id="keyboard-image-detail">键鼠请使用正俯视图，两种键盘布局分别保存图片。</p>
             <ul class="parts" id="device-parts"></ul>
           </div>
+          <div class="settings-group">
+            <h2>素材校准</h2>
+            <div class="calibration-select">
+              <label for="calibration-part">自定义素材</label>
+              <select id="calibration-part" disabled></select>
+              <button id="calibration-open" class="outlined" type="button" disabled>校准定位点</button>
+            </div>
+          </div>
         </section>
 
         <section class="settings-panel" id="input-panel" role="tabpanel" aria-labelledby="input-tab" tabindex="0" hidden>
@@ -139,5 +167,79 @@
     </div>
     <p id="feedback" role="status"></p>
   </main>
+  <dialog id="image-review" aria-labelledby="image-review-title">
+    <h2 id="image-review-title">导入预览</h2>
+    <p id="image-review-file" class="detail"></p>
+    <div class="image-review-panes">
+      <section>
+        <h3 id="image-review-source-label">待导入图片</h3>
+        <div class="image-review-art">
+          <img id="image-review-source" alt="待导入的部件">
+          <div id="image-eye-stage" hidden>
+            <img id="image-open-head" alt="睁眼头图">
+            <img id="image-eye-difference" alt="" aria-hidden="true">
+            <button type="button" class="eye-region" aria-label="画面左眼选区"></button>
+            <button type="button" class="eye-region" aria-label="画面右眼选区"></button>
+          </div>
+        </div>
+        <div id="image-eye-tools" hidden>
+          <label for="image-eye-size">选区大小</label>
+          <input type="range" id="image-eye-size" min="60" max="150" step="5" value="100">
+          <p class="detail">粉色标出两张图的差异。拖动眼框覆盖双眼，或聚焦眼框后用方向键微调。只保存框内的变化。</p>
+        </div>
+      </section>
+      <section>
+        <h3>装到桌宠上</h3>
+        <div id="image-review-scene"></div>
+        <div class="image-review-actions" aria-label="试播桌宠动作">
+          <button type="button" class="outlined" data-action="typing">打字</button>
+          <button type="button" class="outlined" data-action="mouse">握鼠标</button>
+          <button type="button" class="outlined" data-action="blink">眨眼</button>
+          <button type="button" class="outlined" data-action="cover">捂眼</button>
+        </div>
+      </section>
+    </div>
+    <p id="image-review-message" class="detail" role="status"></p>
+    <div class="image-review-footer">
+      <button id="image-review-cancel" type="button" class="outlined" autofocus>取消</button>
+      <button id="image-review-save" type="button" class="primary">确认导入</button>
+    </div>
+  </dialog>
+  <dialog id="calibration-editor" aria-labelledby="calibration-title">
+    <h2 id="calibration-title"></h2>
+    <p id="calibration-instruction" class="detail"></p>
+    <div class="calibration-panes">
+      <figure><figcaption>原图定位点</figcaption><div id="calibration-source" class="calibration-board">
+        <canvas aria-hidden="true"></canvas>
+        <button type="button" class="calibration-marker"></button>
+        <button type="button" class="calibration-marker"></button>
+      </div></figure>
+      <figure><figcaption>对齐效果</figcaption><div id="calibration-result" class="calibration-board"><canvas aria-label="校准后的素材与标准定位点"></canvas></div></figure>
+    </div>
+    <p class="detail">拖动原图上的标记；也可用 Tab 选中标记并按方向键微调。</p>
+    <p id="calibration-message" role="status"></p>
+    <div class="calibration-actions">
+      <button type="button" id="calibration-default" class="quiet">重置定位点</button>
+      <button type="button" id="calibration-cancel" class="outlined">取消</button>
+      <button type="button" id="calibration-save" class="primary">保存校准</button>
+    </div>
+  </dialog>
+  <dialog id="outfit-pack-review" aria-labelledby="pack-title" aria-describedby="pack-summary">
+    <form>
+      <h2 id="pack-title">造型包预览</h2>
+      <p class="detail" id="pack-summary"></p>
+      <div id="pack-preview" aria-label="导入后的桌宠"></div>
+      <label id="pack-name-row" for="pack-name">新造型名称
+        <input id="pack-name" type="text" maxlength="32" required>
+      </label>
+      <label><input id="pack-devices" type="checkbox" aria-describedby="pack-device-detail"> 同时替换所有造型共用的键盘和鼠标</label>
+      <p class="detail" id="pack-device-detail"></p>
+      <p id="pack-feedback" role="status"></p>
+      <div class="panel-actions">
+        <button id="pack-cancel" type="button" class="outlined">取消</button>
+        <button id="pack-apply" type="submit" class="primary">导入为新造型</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
