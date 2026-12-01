@@ -62,7 +62,9 @@ async function run() {
       field.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
   }
-  const afterClose = () => until('Editor did not close', () => ui('!document.getElementById("placement-editor").open'));
+  const afterClose = () => until('Editor did not finish closing', () => ui(`
+    !document.getElementById('placement-editor').open && !document.getElementById('placement-open').disabled
+  `));
   await lowerHead();
   await click('placement-cancel');
   await afterClose();
