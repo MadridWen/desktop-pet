@@ -30,7 +30,7 @@
 .avatar-core {
   position: absolute;
   inset: 0;
-  transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale)) translateY(var(--breath-y));
+  transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale)) rotate(var(--torso-lean, 0rad)) translateY(var(--breath-y));
   transform-origin: 172px 263px;
 }
 .avatar-head { z-index: 5; }
@@ -203,7 +203,7 @@
   position: absolute;
   top: 178px;
   --cut: 90px;
-  transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale));
+  transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale)) rotate(var(--torso-lean, 0rad));
 }
 .arm .part { inset: 0; width: 100%; height: 100%; }
 .right-arm-poses { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
@@ -217,8 +217,9 @@
   height: 126px;
   --shoulder: 22px 8px;
 }
+.right-arm-poses .arm { top: 172px; }
 .keyboard-right-arm {
-  left: 104px;
+  left: 110px;
   width: 94px;
   height: 126px;
   --shoulder: 19px 8px;
@@ -286,7 +287,7 @@
   box-shadow: 0 2px 6px #ffd29e91, 0 3px 4px #130a12ad;
 }
 .mouse-arm {
-  left: 20px;
+  left: 26px;
   width: 123px;
   height: 132px;
   --shoulder: 103px 8px;
@@ -316,4 +317,35 @@
 @media (prefers-reduced-motion: reduce) {
   .scene, .scene * { animation: none; }
   .wrist .mouse-hand { transition: none; }
+}
+
+/* The mouse grip and typing arm share the same cap above the elbow. Registration
+   maps the typing sprite into the grip sprite's coordinates before mesh skinning. */
+.arm .cap-art { display: none; }
+.shared-right-sleeve .mouse-arm .with-cap { isolation: isolate; }
+.shared-right-sleeve .mouse-arm .with-cap .mouse-hand {
+  mask-image: linear-gradient(transparent 27px, #000 40px);
+}
+.shared-right-sleeve .mouse-arm .with-cap .cap-art {
+  display: block;
+  left: 84px;
+  width: 94px;
+  height: 126px;
+  transform-origin: 19px 8px;
+  transform: var(--cap-registration);
+  mask-image: linear-gradient(#000 27px, transparent 40px);
+  mix-blend-mode: plus-lighter;
+}
+
+/* The navy lining follows the painted armhole under the moving right sleeve. */
+.butterfly-armhole .avatar-body::after {
+  content: "";
+  position: absolute;
+  left: 123px;
+  top: 175px;
+  width: 15px;
+  height: 34px;
+  clip-path: path('M 8.6 0.6 C 12.1 5.7 15.7 20.8 12.2 32.3 C 7.2 27.4 -1.9 12 1.5 5.4 Q 2.8 1.4 8.6 0.6 Z');
+  background: linear-gradient(95deg, transparent, #15152270),
+    #292938 url('../assets/characters/red-butterfly/keyboard-right-hand.png') -18px -15px / 140px 188px no-repeat;
 }
