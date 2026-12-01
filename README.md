@@ -8,6 +8,8 @@
 
 ![红蝶桌宠窗口截图，从左到右为打字、握鼠标和眨眼](docs/red-butterfly-preview.png)
 
+敲近处的键时，角色会收肘，伸向远处的键时前臂随之展开。右手从键盘移到鼠标的途中会转腕，再把指腹落到按键上。[查看 4 秒动作演示](docs/arm-motion.gif)
+
 ## 安装
 
 从 [GitHub Releases](https://github.com/MadridWen/desktop-pet/releases/latest) 下载对应的安装包。

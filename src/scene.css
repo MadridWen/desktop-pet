@@ -202,11 +202,13 @@
   z-index: 4;
   position: absolute;
   top: 178px;
+  --cut: 90px;
   transform: translate(var(--follow-x), var(--follow-y)) scale(var(--character-scale));
 }
 .arm .part { inset: 0; width: 100%; height: 100%; }
-.sleeve, .wrist { position: absolute; inset: 0; transform-origin: var(--shoulder); }
-.sleeve { clip-path: inset(0 0 calc(100% - var(--cut) - .5px)); }
+.right-arm-poses { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
+.right-arm-poses .arm { mix-blend-mode: plus-lighter; }
+.arm-section, .sleeve { position: absolute; inset: 0; transform-origin: var(--shoulder); }
 .wrist { clip-path: inset(var(--cut) 0 0); }
 .wrist .part { filter: drop-shadow(0 1px .75px #20131c4d); }
 .keyboard-arm {
@@ -214,14 +216,12 @@
   width: 70px;
   height: 126px;
   --shoulder: 22px 8px;
-  --cut: 76px;
 }
 .keyboard-right-arm {
   left: 104px;
   width: 94px;
   height: 126px;
   --shoulder: 19px 8px;
-  --cut: 76px;
 }
 .keyboard-hand.custom { transform: scaleX(-1); object-position: right bottom; }
 .pose-inactive { visibility: hidden; }
@@ -290,7 +290,6 @@
   width: 123px;
   height: 132px;
   --shoulder: 103px 8px;
-  --cut: 78px;
 }
 .mouse-hand { transform: scaleX(-1); object-position: left bottom; }
 .wrist .mouse-hand {
