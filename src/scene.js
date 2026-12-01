@@ -283,14 +283,15 @@ function createScene(container, previewMaxScale) {
     poseHands();
   }
 
-  function lightKey(key, followKey) {
+  function tapKeyboard(key, followKey) {
     const previousHand = activeHand;
     clearKey();
     activeKey = key;
-    key.classList.add('is-pressed');
-    const point = keyPoint(key);
-    if (followKey) lookAt(Math.max(-.72, Math.min(.72, (point.x - centerX) / 148)), .72);
-    activeHand = mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
+    key?.classList.add('is-pressed');
+    // Anonymous typing always taps the same spot, independent of the physical key.
+    const point = key ? keyPoint(key) : { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
+    if (followKey) lookAt(key ? Math.max(-.72, Math.min(.72, (point.x - centerX) / 148)) : 0, .72);
+    activeHand = !key || mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
     moveTypingHand(hand, { ...point, contact: 1 }, keyReachTime);
@@ -314,7 +315,7 @@ function createScene(container, previewMaxScale) {
     }, duration));
   }
 
-  function animate({ key, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
+  function animate({ key, typing, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
     if (!sceneActive) return;
     const pointerUsed = moved || clicks || scroll;
     if (pointerUsed) {
@@ -329,13 +330,14 @@ function createScene(container, previewMaxScale) {
         setMouseEngaged(false);
         lookAt(0, 0);
       }, 720);
-    } else if (key) {
+    } else if (key || typing) {
       clearTimeout(idleTimer);
       setMouseEngaged(false);
     }
 
     const keycap = keys.get(key);
-    if (keycap?.offsetWidth) lightKey(keycap, !pointerUsed);
+    if (typing) tapKeyboard(null, !pointerUsed);
+    else if (keycap?.offsetWidth) tapKeyboard(keycap, !pointerUsed);
     else if (key && !pointerUsed) lookAt(0, 0);
     const mousePulseDuration = mouseProgress < .55 ? 360 : 145;
     clickClasses.forEach((name, index) => {
@@ -414,17 +416,22 @@ function createScene(container, previewMaxScale) {
     blinkImage.style.height = `${height * fit}px`;
     blinkImage.style.setProperty('--blink-top', `${100 * top / height}%`);
     blinkImage.style.setProperty('--blink-bottom', `${100 * bottom / height}%`);
-    blinkImage.hidden = true;
     setOptionalImage(blinkImage, isCustom
       ? `pet-image://part/head-blink?v=${state.appearanceVersion}`
       : '../assets/eye-blink.png');
   }
 
+  function setDozing(dozing) {
+    scene.classList.toggle('dozing', dozing);
+  }
+
   return {
+    setDozing,
     animate,
     reset,
     setActive,
     appearance(state) {
+      setDozing(state.dozing);
       if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);
       setOptionalImage(keyboardImage, customImageUrl('keyboard-' + keyboardLayout, state));
       setOptionalImage(mouseImage, customImageUrl('mouse', state));

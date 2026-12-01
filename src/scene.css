@@ -46,6 +46,11 @@
   inherits: true;
   initial-value: 0;
 }
+@property --doze-closure {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
 .head-frame {
   position: absolute;
   left: 72px;
@@ -55,6 +60,13 @@
   transform-origin: 50% 74%;
   transform: translate(var(--look-x), var(--look-y)) rotate(var(--look-angle));
   animation: look 4.6s ease-in-out infinite, blink 18s linear infinite;
+  transition: translate .23s ease-out, --doze-closure .23s ease-out;
+}
+.scene.dozing { animation-duration: 7.5s; }
+.dozing .head-frame {
+  translate: 0 6px;
+  --doze-closure: 1;
+  transition-duration: .85s;
 }
 .head { inset: 0; width: 100%; height: 100%; object-position: center 79%; }
 .head.custom { object-position: center bottom; }
@@ -63,7 +75,7 @@
   bottom: 0;
   left: 50%;
   translate: -50% 0;
-  --blink-edge: calc(var(--blink-top) + (var(--blink-bottom) - var(--blink-top) + 1.5px) * var(--eye-closure));
+  --blink-edge: calc(var(--blink-top) + (var(--blink-bottom) - var(--blink-top) + 1.5px) * max(var(--eye-closure), var(--doze-closure)));
   mask-image: linear-gradient(to bottom, #000 calc(var(--blink-edge) - 1.5px), transparent var(--blink-edge));
 }
 .desk-shadow {
@@ -291,4 +303,5 @@
 .scene-paused .mouse { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .scene, .scene * { animation: none; }
+  .head-frame { transition: none; }
 }

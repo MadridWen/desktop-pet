@@ -2,7 +2,7 @@
 
 const api = window.deskPet;
 const get = (id) => document.getElementById(id);
-const { appearance, animate, reset, setActive } = createScene(get('preview'), Number(get('scale').max));
+const { appearance, animate, reset, setActive, setDozing } = createScene(get('preview'), Number(get('scale').max));
 const labels = [
   ['keyboard', '键盘'],
   ['mouse', '鼠标'],
@@ -127,13 +127,14 @@ function bindScale(id, option) {
 const updateScale = bindScale('scale', 'scale');
 const updateCharacterScale = bindScale('character-scale', 'characterScale');
 
-async function changeImage(part) {
+async function editAppearance(job, success) {
   if (importing) return;
   importing = true;
   renderParts();
-  await action(() => api.changeImage(part));
+  const ok = await action(job, success);
   importing = false;
   renderParts();
+  return ok;
 }
 
 for (const [part, label] of labels) {
@@ -157,8 +158,8 @@ for (const [part, label] of labels) {
   restore.setAttribute('aria-label', (part === 'head-closed' ? '移除' : '恢复默认') + label);
   copy.addEventListener('click', () =>
     action(() => api.copyImagePrompt(imagePart(part)), `已复制${label}提示词到剪贴板。`));
-  replace.addEventListener('click', () => changeImage(imagePart(part)));
-  restore.addEventListener('click', () => action(() => api.resetImage(imagePart(part))));
+  replace.addEventListener('click', () => editAppearance(() => api.changeImage(imagePart(part))));
+  restore.addEventListener('click', () => editAppearance(() => api.resetImage(imagePart(part))));
   rows.set(part, { image: row.querySelector('img'), detail: row.querySelector('small'), copy, replace, restore });
   get(part === 'keyboard' || part === 'mouse' ? 'device-parts' : 'character-parts').append(row);
 }
@@ -166,6 +167,8 @@ for (const [part, label] of labels) {
 function renderParts() {
   get('quit').disabled = importing;
   get('keyboard-layout').disabled = !latest || importing;
+  get('outfit').disabled = !latest || importing;
+  get('save-outfit').querySelector('button').disabled = !latest || importing;
   if (!latest) return;
   for (const [part, row] of rows) {
     const name = imagePart(part);
@@ -206,6 +209,7 @@ function bindToggle(id, option) {
 }
 
 const updateClickThrough = bindToggle('click-through', 'clickThrough');
+const updatePrivacy = bindToggle('privacy-input', 'privacyInput');
 const updateSettingsButton = bindToggle('show-settings-button', 'showSettingsButton');
 
 function update(state) {
@@ -221,6 +225,14 @@ function update(state) {
   const retry = state.status === 'permission' || state.status === 'listener-error';
   get('open-permission').hidden = state.platform !== 'darwin' || !retry;
   get('check-permission').hidden = !retry;
+  updatePrivacy(state);
+  get('privacy-input').disabled = get('toggle').disabled;
+  const select = get('outfit');
+  if (select.options.length !== state.outfits.length ||
+      state.outfits.some((item, index) => select.options[index]?.value !== item.id)) {
+    select.replaceChildren(...state.outfits.map(item => new Option(item.name, item.id)));
+  }
+  select.value = state.outfitId;
   updateScale(state);
   updateCharacterScale(state);
   updateClickThrough(state);
@@ -228,6 +240,15 @@ function update(state) {
   get('keyboard-layout').value = state.keyboardLayout;
 }
 
+get('outfit').addEventListener('change', async (event) => {
+  const id = event.target.value;
+  if (!await editAppearance(() => api.switchOutfit(id))) get('outfit').value = latest.outfitId;
+});
+get('save-outfit').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const field = get('outfit-name');
+  if (await editAppearance(() => api.saveOutfit(field.value), '已另存并切换到新造型。')) field.value = '';
+});
 get('show-pet').addEventListener('click', () => action(api.showPet));
 get('quit').addEventListener('click', () => action(api.quit));
 get('keyboard-layout').addEventListener('change', (event) =>
@@ -238,6 +259,7 @@ get('check-permission').addEventListener('click', () => action(api.checkPermissi
 get('toggle').addEventListener('click', () => action(() => api.setOptions({ enabled: !latest.enabled })));
 api.onState(update);
 api.onSceneActive(setActive).catch(error => console.error('Could not read preview visibility:', error));
+api.onDozing(setDozing);
 api.onActivity(animate);
 api.onReset(reset);
 api.getState().then(update).catch(error => {
