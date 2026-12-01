@@ -105,7 +105,19 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
   content: "";
   background: radial-gradient(ellipse at 50% 22%, #b47a9b5c, #27273965 56%, transparent 76%);
 }
-#preview { position: absolute; inset: 34px 10px 10px; }
+#preview { position: absolute; inset: 34px 10px 52px; }
+#preview-actions {
+  position: absolute;
+  inset: auto 8px 10px;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+#preview-actions button { min-height: 30px; padding: 3px 7px; font-size: 12px; }
+@media (min-width: 551px) and (max-width: 760px) {
+  #preview-actions { gap: 2px; inset-inline: 3px; }
+  #preview-actions button { padding-inline: 3px; }
+}
 
 .configuration {
   min-width: 0;
@@ -279,7 +291,7 @@ h2 + .detail, .connection-title + .detail { margin-top: 6px; }
   color: inherit;
   font: inherit;
 }
-.parts { margin: 9px 0 0; padding: 0; list-style: none; }
+.parts { container-type: inline-size; margin: 9px 0 0; padding: 0; list-style: none; }
 .part-row {
   display: flex;
   align-items: center;
@@ -305,6 +317,18 @@ h2 + .detail, .connection-title + .detail { margin-top: 6px; }
 .part-actions { display: flex; gap: 2px; }
 .part-actions button { min-height: 27px; padding: 3px 6px; font-size: 12px; }
 
+@container (max-width: 345px) {
+  .part-row {
+    display: grid;
+    grid-template-columns: 35px minmax(0, 1fr);
+    row-gap: 3px;
+    padding-block: 7px;
+  }
+  .part-row .thumb-slot { grid-row: span 2; }
+  .part-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+  .part-actions { grid-column: 2; flex-wrap: wrap; }
+}
+
 #feedback {
   position: fixed;
   z-index: 3;
@@ -323,7 +347,7 @@ h2 + .detail, .connection-title + .detail { margin-top: 6px; }
 }
 
 @media (max-width: 930px) {
-  .part-row { gap: 6px; }
+  .part-row { column-gap: 6px; }
   .part-actions button { padding-inline: 4px; }
 }
 @media (max-width: 760px) {
@@ -348,3 +372,7 @@ h2 + .detail, .connection-title + .detail { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .switch::before { transition: none; }
 }
+
+/* Measure production key geometry in the unrotated space of the imported PNG. */
+.template-fixture { position: fixed; left: -2000px; top: 0; visibility: hidden; pointer-events: none; }
+.template-fixture .keyboard { transform: none; }

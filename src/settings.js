@@ -2,7 +2,20 @@
 
 const api = window.deskPet;
 const get = (id) => document.getElementById(id);
-const { appearance, animate, reset, setActive, setDozing, setCoverEyes } = createScene(get('preview'), Number(get('scale').max));
+const preview = createScene(get('preview'), Number(get('scale').max));
+let liveActive = false, liveDozing = false, liveCover = false;
+const player = createPreviewPlayer(get('preview'), preview, () => {
+  preview.setActive(liveActive);
+  preview.setDozing(liveDozing);
+  preview.setCoverEyes(liveCover);
+});
+get('preview-actions').addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (button) player.play(button.dataset.action);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) player.stop();
+});
 const labels = [
   ['keyboard', '键盘'],
   ['mouse', '鼠标'],
@@ -144,33 +157,67 @@ for (const [part, label] of labels) {
     <span class="thumb-slot"><img class="thumb" alt="" hidden></span>
     <div class="part-info"><strong></strong><small></small></div>
     <div class="part-actions">
+      <button type="button" class="quiet export-template" disabled>导出模板</button>
       <button type="button" class="quiet copy-prompt" disabled>复制提示词</button>
       <button type="button" class="outlined replace" disabled>替换</button>
       <button type="button" class="quiet restore" hidden>恢复</button>
     </div>`;
   row.querySelector('strong').textContent = label;
+  const template = row.querySelector('.export-template');
   const copy = row.querySelector('.copy-prompt');
   const replace = row.querySelector('.replace');
   const restore = row.querySelector('.restore');
+  template.setAttribute('aria-label', '导出模板（' + label + '）');
+  template.addEventListener('click', () => editAppearance(async () => {
+    const result = await exportPartTemplate(imagePart(part));
+    if (result?.saved) report('已导出' + label + '参考模板。');
+    return result;
+  }));
   copy.setAttribute('aria-label', `复制提示词（${label}）`);
   replace.setAttribute('aria-label', '替换' + label);
   if (part === 'head-closed') restore.textContent = '移除';
   restore.setAttribute('aria-label', (part === 'head-closed' ? '移除' : '恢复默认') + label);
   copy.addEventListener('click', () =>
     action(() => api.copyImagePrompt(imagePart(part)), `已复制${label}提示词到剪贴板。`));
-  replace.addEventListener('click', () => editAppearance(() => api.changeImage(imagePart(part))));
+  replace.addEventListener('click', () => editAppearance(() => reviewImageImport(latest, imagePart(part), label)));
   restore.addEventListener('click', () => editAppearance(() => api.resetImage(imagePart(part))));
-  rows.set(part, { image: row.querySelector('img'), detail: row.querySelector('small'), copy, replace, restore });
+  rows.set(part, { image: row.querySelector('img'), detail: row.querySelector('small'), template, copy, replace, restore });
   get(part === 'keyboard' || part === 'mouse' ? 'device-parts' : 'character-parts').append(row);
 }
 
+const calibrationPart = get('calibration-part');
+get('placement-open').addEventListener('click', () => editAppearance(async () => {
+  const result = await openPlacementEditor(api, latest);
+  if (result.saved) report('已保存部件位置。');
+  return result;
+}));
+get('calibration-open').addEventListener('click', () => {
+  const part = calibrationPart.value;
+  editAppearance(() => openCalibrationEditor(part, partGuides[part].label, latest));
+});
+
 function renderParts() {
   get('quit').disabled = importing;
+  get('placement-open').disabled = !latest || importing;
   get('keyboard-layout').disabled = !latest || importing;
   get('character-preset').disabled = !latest || importing;
   get('outfit').disabled = !latest || importing;
   get('save-outfit').querySelector('button').disabled = !latest || importing;
+  get('import-outfit-pack').disabled = get('export-outfit-pack').disabled = !latest || importing;
+  for (const id of ['sheet-copy-prompt', 'sheet-export-template', 'sheet-import']) {
+    get(id).disabled = !latest || importing;
+  }
   if (!latest) return;
+  const available = Object.keys(calibrationLabels).filter(part => latest.custom.includes(part));
+  if (calibrationPart.dataset.parts !== available.join(',')) {
+    const selected = calibrationPart.value;
+    calibrationPart.replaceChildren(...(available.length
+      ? available.map(part => new Option(partGuides[part].label, part))
+      : [new Option('请先导入身体、手臂或键鼠', '')]));
+    if (available.includes(selected)) calibrationPart.value = selected;
+    calibrationPart.dataset.parts = available.join(',');
+  }
+  calibrationPart.disabled = get('calibration-open').disabled = importing || !available.length;
   const butterfly = latest.characterPreset === 'red-butterfly';
   for (const [part, row] of rows) {
     const name = imagePart(part);
@@ -191,6 +238,7 @@ function renderParts() {
       else row.detail.textContent = requiresHead ? '先替换头部' : '尚未导入';
     }
     row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || (part === 'keyboard-hand' && (butterfly || custom)));
+    row.template.disabled = importing;
     row.copy.disabled = importing;
     row.replace.disabled = importing || requiresHead;
     row.restore.hidden = !custom;
@@ -255,7 +303,15 @@ const updateSettingsButton = bindToggle('show-settings-button', 'showSettingsBut
 
 function update(state) {
   latest = state;
-  appearance(state);
+  liveCover = state.eyesCovered;
+  liveDozing = state.dozing;
+  player.stop();
+  preview.appearance(state);
+  const canBlink = state.blinkFrame || (state.characterPreset === 'blossom' && !state.custom.includes('head'));
+  for (const button of get('preview-actions').querySelectorAll('button')) {
+    button.disabled = button.dataset.action === 'blink' && !canBlink;
+    button.title = button.disabled ? '导入配套的闭眼头部后即可试播' : '';
+  }
   renderParts();
   const [label, detail] = statuses[state.status];
   get('status').dataset.status = state.status;
@@ -293,7 +349,28 @@ get('save-outfit').addEventListener('submit', async (event) => {
   const field = get('outfit-name');
   if (await editAppearance(() => api.saveOutfit(field.value), '已另存并切换到新造型。')) field.value = '';
 });
+get('export-outfit-pack').addEventListener('click', () => editAppearance(async () => {
+  const result = await api.exportOutfitPack();
+  if (result.saved) report('造型包已导出。');
+  return result;
+}));
+get('import-outfit-pack').addEventListener('click', () => editAppearance(async () => {
+  const result = await reviewOutfitPack(api, latest);
+  if (result.saved) report('已导入并切换到新造型。');
+  return result;
+}));
 get('show-pet').addEventListener('click', () => action(api.showPet));
+get('sheet-copy-prompt').addEventListener('click', () => action(() => api.copySheetPrompt(), '整图提示词已复制。'));
+get('sheet-export-template').addEventListener('click', () => editAppearance(async () => {
+  const result = await exportSheetLayoutTemplate();
+  if (result?.saved) report('长图模板已导出。');
+  return result;
+}));
+get('sheet-import').addEventListener('click', () => editAppearance(async () => {
+  const result = await reviewPetSheet(api, latest);
+  if (result?.saved) report('已从长图创建并切换到新造型。');
+  return result;
+}));
 get('quit').addEventListener('click', () => action(api.quit));
 get('keyboard-layout').addEventListener('change', (event) =>
   action(() => api.setOptions({ keyboardLayout: event.target.value })));
@@ -304,11 +381,22 @@ get('open-permission').addEventListener('click', () => action(api.permissionSett
 get('check-permission').addEventListener('click', () => action(api.checkPermission));
 get('toggle').addEventListener('click', () => action(() => api.setOptions({ enabled: !latest.enabled })));
 api.onState(update);
-api.onSceneActive(setActive).catch(error => console.error('Could not read preview visibility:', error));
-api.onDozing(setDozing);
-api.onCoverEyes(setCoverEyes);
-api.onActivity(animate);
-api.onReset(reset);
+api.onSceneActive(active => {
+  liveActive = active;
+  if (!active) player.stop();
+  preview.setActive(active);
+}).catch(error => console.error('Could not read preview visibility:', error));
+api.onDozing(dozing => {
+  liveDozing = dozing;
+  if (!player.playing) preview.setDozing(dozing);
+});
+api.onCoverEyes(covered => {
+  liveCover = covered;
+  if (covered) player.stop();
+  if (!player.playing) preview.setCoverEyes(covered);
+});
+api.onActivity(event => { if (!player.playing) preview.animate(event); });
+api.onReset(() => { player.stop(); preview.reset(); });
 api.getState().then(update).catch(error => {
   console.error('Could not read settings:', error);
   get('status').textContent = '设置读取失败';
