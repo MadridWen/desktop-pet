@@ -33,6 +33,7 @@ function run() {
   const preview = previewSheet(draft, rects, true);
   assert.equal(preview.parts.length, 9);
   assert.ok(preview.blinkFrame);
+  assert.deepEqual(preview.calibration, {}, 'solid rectangles have no identifiable arm or shoulder anchors');
   const revision = draft.revision;
   assert.throws(() => previewSheet(draft, { ...rects, head: { ...rects.head, x: -1 } }, true), /裁剪框/);
   assert.equal(draft.revision, revision, 'an invalid edit preserves the last usable revision');

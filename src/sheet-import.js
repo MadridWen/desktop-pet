@@ -3,6 +3,7 @@
 const { nativeImage } = require('electron');
 const layout = require('./sheet-layout');
 const { detectSheet } = require('./sheet-detection');
+const { inferCharacterAnchors } = require('./sheet-character-anchors');
 const { inspectEyePair, cropEyePair } = require('./image-import');
 
 const maxSheetBytes = 32 * 1024 * 1024;
@@ -77,9 +78,7 @@ function removeLightBorder(pixels, width, height) {
   return result;
 }
 
-function visibleBounds(image) {
-  const { width, height } = image.getSize();
-  const bytes = image.toBitmap();
+function visibleBounds(bytes, width, height) {
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0, i = 3; y < height; y++) {
     for (let x = 0; x < width; x++, i += 4) {
@@ -113,8 +112,12 @@ function cropSlot(image, rect, part, draft, removeBackground) {
   }
   const { width, height } = crop.getSize();
   const result = Math.max(width, height) > 1024 ? crop.resize(width >= height ? { width: 1024 } : { height: 1024 }) : crop;
-  const bounds = visibleBounds(result);
-  return bounds ? { image: result, bounds, png: result.toPNG() } : null;
+  const size = result.getSize();
+  const pixels = result.toBitmap();
+  const bounds = visibleBounds(pixels, size.width, size.height);
+  if (!bounds) return null;
+  const anchors = inferCharacterAnchors(part, pixels, size.width, size.height);
+  return { image: result, bounds, png: result.toPNG(), anchors };
 }
 
 function alignAndBlink(open, closed) {
@@ -144,14 +147,16 @@ function previewSheet(draft, rects, removeBackground) {
         rect.x + rect.width > draft.width || rect.y + rect.height > draft.height) throw new Error(label + '裁剪框超出图片范围。');
     validated[part] = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   }
-  const images = {}, issues = {}, cache = {};
+  const images = {}, issues = {}, cache = {}, calibration = {};
   for (const { part } of layout.slots) {
     const rect = validated[part];
     const key = [removeBackground, rect.x, rect.y, rect.width, rect.height].join(',');
     cache[part] = draft.cache[part]?.key === key ? draft.cache[part] : { key, value: cropSlot(image, rect, part, draft, removeBackground) };
     const slot = cache[part].value;
-    if (slot) images[part] = slot.png;
-    else issues[part] = '裁剪框内没有可见图像。';
+    if (slot) {
+      images[part] = slot.png;
+      if (slot.anchors) calibration[part] = slot.anchors;
+    } else issues[part] = '裁剪框内没有可见图像。';
   }
   let blink = null;
   if (images['head-closed']) {
@@ -167,8 +172,8 @@ function previewSheet(draft, rects, removeBackground) {
       issues['head-closed'] = '双眼变化不足或头部未对齐。可调整两个头部的裁剪框，或先导入其余部件。';
     }
   }
-  Object.assign(draft, { cache, images, issues, rects: validated, blink, removeBackground, revision: draft.revision + 1 });
-  return { revision: draft.revision, parts: Object.keys(images), issues, blinkFrame: blink?.frame || null };
+  Object.assign(draft, { cache, images, calibration, issues, rects: validated, blink, removeBackground, revision: draft.revision + 1 });
+  return { revision: draft.revision, parts: Object.keys(images), issues, calibration, blinkFrame: blink?.frame || null };
 }
 
 module.exports = { maxSheetBytes, decodeSheet, removeLightBorder, prepareSheet, previewSheet };

@@ -353,13 +353,15 @@ function updateSheetImport(id, rects, removeBackground = true) {
   } catch (error) { return { error: error.message }; }
 }
 
-function sheetImageBytes(url) {
+function sheetImageResponse(url) {
   const [, id, part] = url.pathname.split('/');
-  if (!sheetDraft || sheetDraft.id !== id || sheetDraft.version !== appearanceVersion) return null;
-  if (part === 'source') return sheetDraft.sourcePng;
-  if (url.searchParams.get('r') !== String(sheetDraft.revision)) return null;
-  if (part === 'head-blink') return sheetDraft.blink?.png;
-  return Object.hasOwn(sheetDraft.images, part) ? sheetDraft.images[part] : null;
+  if (!sheetDraft || sheetDraft.id !== id || sheetDraft.version !== appearanceVersion) return appearanceImageResponse(null, null);
+  if (part === 'source') return appearanceImageResponse(null, sheetDraft.sourcePng);
+  if (url.searchParams.get('r') !== String(sheetDraft.revision)) return appearanceImageResponse(null, null);
+  if (part === 'head-blink') return appearanceImageResponse(part, sheetDraft.blink?.png);
+  const png = Object.hasOwn(sheetDraft.images, part) ? sheetDraft.images[part] : null;
+  const markers = url.searchParams.has('raw') ? null : sheetDraft.calibration[part];
+  return appearanceImageResponse(part, png, markers);
 }
 
 function commitSheetImport(id, revision, name, devices) {
@@ -377,6 +379,7 @@ function commitSheetImport(id, revision, name, devices) {
     group.images[part] = png;
   }
   presets[preset].blink = draft.blink;
+  presets[preset].calibration = draft.calibration;
   const result = installNewOutfit({ characterPreset: preset, characterScale: 100, presets, devices: shared }, name, devices);
   if (result.saved) sheetDraft = null;
   return result;
@@ -1059,7 +1062,7 @@ function startApp() {
 
   protocol.handle('pet-image', async (request) => {
     const url = new URL(request.url);
-    if (url.hostname === 'sheet') return appearanceImageResponse(null, sheetImageBytes(url));
+    if (url.hostname === 'sheet') return sheetImageResponse(url);
     if (url.hostname === 'outfit') return outfitPackImage(url);
     if (url.hostname === 'draft') return appearanceImageResponse(null, imageDraftBytes(url));
     const part = url.pathname.slice(1);

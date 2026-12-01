@@ -196,7 +196,11 @@ async function reviewPetSheet(api, current) {
     status.textContent = '正在加载造型预览…';
     const shared = devices.checked ? candidate.parts : current.custom;
     const custom = [...candidate.parts.filter(part => !deviceParts.includes(part)), ...shared.filter(part => deviceParts.includes(part))];
-    scene.appearance({ ...current, characterScale: 100, scale: 100, custom, calibration: {},
+    const calibration = { ...candidate.calibration };
+    if (!devices.checked) {
+      for (const part of deviceParts) if (current.calibration?.[part]) calibration[part] = current.calibration[part];
+    }
+    scene.appearance({ ...current, characterScale: 100, scale: 100, custom, calibration,
       blinkFrame: candidate.blinkFrame, appearanceVersion: version, eyesCovered: false, dozing: false });
     try {
       await Promise.all([...sceneBox.querySelectorAll('img[src]')].map(image => image.decode()));
