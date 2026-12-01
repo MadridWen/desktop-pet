@@ -60,6 +60,10 @@ CGEventRef ReadInput(CGEventTapProxy, CGEventType type, CGEventRef event, void* 
       }
       break;
     }
+    case kCGEventMouseMoved:
+    case kCGEventLeftMouseDragged:
+    case kCGEventRightMouseDragged:
+    case kCGEventOtherMouseDragged: input::pointer_moved.store(true, std::memory_order_relaxed); break;
     case kCGEventLeftMouseDown: input::clicks.fetch_or(input::Primary); break;
     case kCGEventRightMouseDown: input::clicks.fetch_or(input::Secondary); break;
     case kCGEventOtherMouseDown: input::clicks.fetch_or(input::Other); break;
@@ -75,7 +79,9 @@ CGEventRef ReadInput(CGEventTapProxy, CGEventType type, CGEventRef event, void* 
 }
 
 void Run() {
-  const CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) |
+  const CGEventMask mask = CGEventMaskBit(kCGEventMouseMoved) | CGEventMaskBit(kCGEventLeftMouseDragged) |
+      CGEventMaskBit(kCGEventRightMouseDragged) | CGEventMaskBit(kCGEventOtherMouseDragged) |
+      CGEventMaskBit(kCGEventKeyDown) |
       CGEventMaskBit(kCGEventFlagsChanged) | CGEventMaskBit(kCGEventLeftMouseDown) |
       CGEventMaskBit(kCGEventRightMouseDown) | CGEventMaskBit(kCGEventOtherMouseDown) |
       CGEventMaskBit(kCGEventScrollWheel);

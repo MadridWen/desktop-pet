@@ -4,6 +4,7 @@
 #include <uiautomation.h>
 #include <wrl/client.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <cwchar>
@@ -11,6 +12,10 @@
 
 #include "input.h"
 #include "keycodes.h"
+
+namespace input {
+std::atomic<bool> password_focused{false};
+}
 
 namespace {
 std::thread worker;
@@ -32,6 +37,7 @@ KeySample latest_key;
 std::mutex sample_mutex;
 std::condition_variable sample_ready;
 bool closing = false;
+bool probe_focus = false;
 
 HWND FocusIn(HWND foreground) {
   GUITHREADINFO info{sizeof(info)};
@@ -78,16 +84,35 @@ void ClassifyKeys() {
       KeySample key;
       {
         std::unique_lock<std::mutex> lock(sample_mutex);
-        sample_ready.wait(lock, [] { return closing || latest_key.key != 0; });
+        const auto pending = [] { return closing || latest_key.key != 0 || probe_focus; };
+        if (input::privacy_generation.load() & 1) {
+          sample_ready.wait_for(lock, std::chrono::milliseconds(300), pending);
+        } else {
+          sample_ready.wait(lock, pending);
+        }
         if (closing) break;
+        probe_focus = false;
         key = latest_key;
         latest_key = {};
+      }
+      if (!key.key) {
+        const auto generation = input::privacy_generation.load();
+        if (!(generation & 1)) continue;
+        const HWND foreground = GetForegroundWindow();
+        const KeySample focus{0, generation, foreground, FocusIn(foreground), GetTickCount()};
+        auto field = ClassifyField(focus, automation.Get(), cache.Get());
+        if (generation == input::privacy_generation.load()) {
+          input::password_focused.store(field == input::KeyField::Password);
+        }
+        continue;
       }
       auto field = input::KeyField::Unknown;
       if (key.generation == input::privacy_generation.load() && GetTickCount() - key.time <= 120) {
         field = ClassifyField(key, automation.Get(), cache.Get());
       }
       if (GetTickCount() - key.time > 120) field = input::KeyField::Unknown;
+      if (key.generation == input::privacy_generation.load() && (key.generation & 1) &&
+          field != input::KeyField::Unknown) input::password_focused.store(field == input::KeyField::Password);
       input::RecordKey(key.key, key.generation, field);
     }
   }
@@ -132,6 +157,9 @@ void ReadInput(HRAWINPUT handle) {
       sample_ready.notify_one();
     }
   } else if (data.header.dwType == RIM_TYPEMOUSE) {
+    if (data.data.mouse.lLastX || data.data.mouse.lLastY || (data.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+      input::pointer_moved.store(true, std::memory_order_relaxed);
+    }
     const auto flags = data.data.mouse.usButtonFlags;
     if (flags & RI_MOUSE_LEFT_BUTTON_DOWN) input::clicks.fetch_or(input::Primary);
     if (flags & RI_MOUSE_RIGHT_BUTTON_DOWN) input::clicks.fetch_or(input::Secondary);
@@ -176,6 +204,7 @@ void Run() {
     {
       std::lock_guard<std::mutex> lock(sample_mutex);
       closing = false;
+      probe_focus = true;
       latest_key = {};
     }
     std::thread classifier(ClassifyKeys);
@@ -188,6 +217,7 @@ void Run() {
     }
     sample_ready.notify_one();
     classifier.join();
+    input::password_focused.store(false);
     const RAWINPUTDEVICE remove[] = {
         {0x01, 0x02, RIDEV_REMOVE, nullptr},
         {0x01, 0x06, RIDEV_REMOVE, nullptr},
@@ -201,6 +231,12 @@ void Run() {
 }  // namespace
 
 namespace input {
+void RefreshPasswordFocus() {
+  std::lock_guard<std::mutex> lock(sample_mutex);
+  password_focused.store(false);
+  probe_focus = true;
+  sample_ready.notify_one();
+}
 uint64_t EventClockMillis() { return GetTickCount64(); }
 bool HasPermission() { return true; }
 bool RequestPermission() { return true; }

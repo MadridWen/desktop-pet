@@ -76,6 +76,8 @@
   animation: look 4.6s ease-in-out infinite, blink 18s linear infinite;
   transition: translate .23s ease-out, --doze-closure .23s ease-out;
 }
+/* The idle breath spans just 1.35px. Subpixel steps avoid updating the entire rig every frame. */
+.scene:not(.interacting) { animation-timing-function: steps(20, end); }
 .scene.dozing { animation-duration: 7.5s; }
 .dozing .head-frame {
   translate: 0 6px;

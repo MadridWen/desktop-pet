@@ -7,6 +7,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const imagePrompt = require('./image-prompts');
 const createBlinkOverlay = require('./blink-overlay');
+const cachedBlink = require('./blink-cache');
 
 const { characterParts, characterPresets, blinkSetting, isCharacterScale, loadOutfits, partPath, copyOutfit } = require('./outfits');
 const keyboardLayouts = ['full', 'tkl'];
@@ -30,10 +31,11 @@ let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
 let editingAppearance = false;
 let dozeTimer, lastActivityAt, dozing = false;
 let eyesCovered = false, coverUntil = 0, secureInput = false, nextSecureCheck = 0;
+let fullscreenTimer, autoHidden = false, pendingOnboarding = false;
 let petReady = false;
 let petRequested = false;
 let choosing = false;
-let blinkOverlay;
+let blinkOverlay, butterflyOverlay;
 let quitting = false;
 let locked = false;
 let sleeping = false;
@@ -56,6 +58,7 @@ function loadConfig() {
   return {
     onboarded: saved?.onboarded === true,
     enabled: saved?.enabled === true,
+    hideOnFullscreen: saved?.hideOnFullscreen !== false,
     clickThrough: saved?.clickThrough === true,
     showSettingsButton: saved?.showSettingsButton !== false,
     scale: isPetScale(saved?.scale) ? saved.scale : 100,
@@ -103,13 +106,20 @@ function activePartFile(part) {
   return bundledPart(part);
 }
 
-function loadActiveBlink() {
+function loadActiveBlink(imported = null) {
   const outfit = currentOutfit();
-  const useImported = outfit[blinkSetting(outfit.characterPreset)] && fs.existsSync(partFile('head-closed'));
-  const useBundled = usesButterflyPart('head') && !fs.existsSync(partFile('head'));
-  if (!useImported && !useBundled) return null;
-  return createBlinkOverlay(nativeImage.createFromPath(activePartFile('head')),
-    nativeImage.createFromPath(useImported ? partFile('head-closed') : bundledPart('head-closed')));
+  const closed = partFile('head-closed');
+  if (outfit[blinkSetting(outfit.characterPreset)] && fs.existsSync(closed)) {
+    const open = activePartFile('head');
+    return cachedBlink(open, closed, () => createBlinkOverlay(
+      nativeImage.createFromPath(open), nativeImage.createFromPath(closed)), imported);
+  }
+  if (!usesButterflyPart('head') || fs.existsSync(partFile('head'))) return null;
+  // Generated from the two bundled 800 × 688 Red Butterfly head images.
+  return butterflyOverlay ||= {
+    frame: { width: 800, height: 688, top: 439, bottom: 511 },
+    png: fs.readFileSync(asset('characters/red-butterfly/eye-blink'))
+  };
 }
 
 function activateOutfit(outfit) {
@@ -150,6 +160,8 @@ function state() {
   const hasCustomBlink = outfit[blinkSetting(outfit.characterPreset)] && (usesButterflyPart('head') || custom.includes('head'));
   return {
     enabled: config.enabled,
+    hideOnFullscreen: config.hideOnFullscreen,
+    canDetectFullscreen: canDetectFullscreen(),
     clickThrough: config.clickThrough,
     showSettingsButton: config.showSettingsButton,
     scale: config.scale,
@@ -252,7 +264,7 @@ function poll() {
   const now = performance.now();
   const pointerAction = activity.clicks || activity.scroll;
   let moved = false;
-  if (now >= nextCursorSample || pointerAction) {
+  if (now >= nextCursorSample || activity.pointerMoved || pointerAction) {
     const point = screen.getCursorScreenPoint();
     moved = lastPoint && (point.x !== lastPoint.x || point.y !== lastPoint.y);
     lastPoint = point;
@@ -266,9 +278,11 @@ function poll() {
     secureInput = input.secureInputActive();
     nextSecureCheck = now + idleCursorInterval;
   }
+  if (process.platform === 'win32') secureInput = config.privacyInput && Boolean(activity.passwordFocus);
   if (activity.password && config.privacyInput) coverUntil = now + passwordPoseHold;
   else if ((activity.key && !activity.typing) || (previouslySecure && !secureInput)) coverUntil = 0;
-  const cover = config.privacyInput && (secureInput || now < coverUntil);
+  const cover = config.privacyInput && (secureInput || Boolean(activity.password) ||
+    (process.platform === 'darwin' && now < coverUntil));
   if (cover !== eyesCovered) {
     setEyesCovered(cover);
     noteActivity();
@@ -393,22 +407,49 @@ function updateSettingsLayer() {
   if (needsFloating) settings.moveTop();
 }
 
+function canDetectFullscreen() {
+  return Boolean(input?.fullscreenOnPetDisplay) && (process.platform !== 'linux' ||
+    (Boolean(process.env.DISPLAY) && process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY));
+}
+
+function syncFullscreen() {
+  const requested = !quitting && !locked && !sleeping && petRequested && petReady && pet && !pet.isDestroyed();
+  const watch = requested && config.hideOnFullscreen && canDetectFullscreen();
+  if (watch && !fullscreenTimer) fullscreenTimer = setInterval(syncFullscreen, 750);
+  if (!watch) {
+    clearInterval(fullscreenTimer);
+    fullscreenTimer = null;
+  }
+  if (!requested) return;
+  autoHidden = Boolean(watch && input.fullscreenOnPetDisplay(pet.getNativeWindowHandle()));
+  if (autoHidden) {
+    if (pet.isVisible()) pet.hide();
+  } else {
+    if (!pet.isVisible()) pet.showInactive();
+    if (pendingOnboarding && !config.onboarded) showSettings();
+    pendingOnboarding = false;
+  }
+}
+
 function showPet(onboarding = false) {
   if (quitting) return;
   clearTimeout(petReleaseTimer);
   petRequested = true;
-  if (!pet) createPet(onboarding);
-  if (petReady) pet.showInactive();
-  else refreshTray();
+  pendingOnboarding ||= onboarding;
+  if (!pet) createPet();
+  syncFullscreen();
+  refreshTray();
 }
 
 function onPetHidden(window) {
   if (window !== pet || quitting) return;
-  petRequested = false;
+  if (!autoHidden) petRequested = false;
   updatePetVisibility();
   clearTimeout(moveTimer);
   rememberPosition(window);
   clearTimeout(petReleaseTimer);
+  if (autoHidden && petRequested) return;
+  syncFullscreen();
   petReleaseTimer = setTimeout(() => {
     if (!quitting && !petRequested && pet === window && !window.isDestroyed() && !window.isVisible()) {
       window.destroy();
@@ -417,12 +458,14 @@ function onPetHidden(window) {
 }
 
 function hidePet() {
+  petRequested = autoHidden = false;
+  syncFullscreen();
   if (!pet || pet.isDestroyed() || quitting) return;
   if (pet.isVisible()) pet.hide();
   else onPetHidden(pet);
 }
 
-function createPet(onboarding) {
+function createPet() {
   const window = new BrowserWindow({
     ...commonOptions(),
     ...petBounds(),
@@ -466,7 +509,8 @@ function createPet(onboarding) {
   window.on('closed', () => {
     if (window !== pet) return;
     pet = null;
-    petReady = petRequested = false;
+    petReady = petRequested = autoHidden = false;
+    syncFullscreen();
     clearTimeout(moveTimer);
     clearTimeout(petReleaseTimer);
     if (!quitting) updatePetVisibility();
@@ -474,9 +518,7 @@ function createPet(onboarding) {
   window.once('ready-to-show', () => {
     if (window !== pet || quitting) return;
     petReady = true;
-    if (!petRequested) return;
-    window.showInactive();
-    if (onboarding && !config.onboarded) showSettings();
+    syncFullscreen();
   });
   window.loadFile(entry('pet.html')).catch((error) => {
     if (window.isDestroyed()) return;
@@ -565,11 +607,15 @@ function refreshTray() {
 }
 
 function changeOptions(options, requestPermission = false) {
-  const { enabled, privacyInput, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
+  const { enabled, hideOnFullscreen, privacyInput, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
   if (!editingAppearance && characterPresets.includes(characterPreset) && currentOutfit().characterPreset !== characterPreset) {
     currentOutfit().characterPreset = characterPreset;
     blinkOverlay = loadActiveBlink();
     appearanceVersion++;
+  }
+  if (typeof hideOnFullscreen === 'boolean') {
+    config.hideOnFullscreen = hideOnFullscreen;
+    syncFullscreen();
   }
   if (typeof enabled === 'boolean') config.enabled = enabled;
   if (typeof privacyInput === 'boolean' && config.privacyInput !== privacyInput) {
@@ -596,7 +642,7 @@ function changeOptions(options, requestPermission = false) {
   if (isCharacterScale(characterScale)) currentOutfit().characterScale = characterScale;
   if (keyboardLayouts.includes(keyboardLayout)) config.keyboardLayout = keyboardLayout;
   config.onboarded = true;
-  if (enabled === undefined && privacyInput === undefined && clickThrough === undefined &&
+  if (enabled === undefined && hideOnFullscreen === undefined && privacyInput === undefined && clickThrough === undefined &&
       showSettingsButton === undefined && keyboardLayout === undefined && characterPreset === undefined) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveConfig, 250);
@@ -610,7 +656,7 @@ function syncAppearance(part, nextBlinkOverlay = null) {
   if (part === 'head' || part === 'head-closed') {
     const outfit = currentOutfit();
     outfit[blinkSetting(outfit.characterPreset)] = Boolean(nextBlinkOverlay);
-    blinkOverlay = nextBlinkOverlay || loadActiveBlink();
+    blinkOverlay = loadActiveBlink(nextBlinkOverlay);
     saveConfig();
   }
   appearanceVersion++;
@@ -757,16 +803,19 @@ function startApp() {
 
   const setLocked = (value) => {
     locked = value;
+    syncFullscreen();
     updatePetVisibility();
   };
   powerMonitor.on('lock-screen', () => setLocked(true));
   powerMonitor.on('unlock-screen', () => setLocked(false));
   powerMonitor.on('suspend', () => {
     sleeping = true;
+    syncFullscreen();
     updatePetVisibility();
   });
   powerMonitor.on('resume', () => {
     sleeping = false;
+    syncFullscreen();
     updatePetVisibility();
   });
   screen.on('display-removed', () => pet?.setBounds(petBounds()));
@@ -793,6 +842,7 @@ if (!app.requestSingleInstanceLock()) {
     if (pet && !pet.isDestroyed()) rememberPosition();
     else if (config) saveConfig();
     quitting = true;
+    syncFullscreen();
     stopListening();
   });
   app.whenReady().then(startApp).catch((error) => {

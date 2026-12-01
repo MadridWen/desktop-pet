@@ -1,5 +1,6 @@
 #include <node_api.h>
 #include <mutex>
+#include <cstring>
 
 #include "input.h"
 
@@ -22,6 +23,7 @@ void RecordKey(uint8_t key, uint32_t generation, KeyField field) {
   else if (field == KeyField::Password) pending_key = password_press;
   else pending_key = key;
 }
+std::atomic<bool> pointer_moved{false};
 std::atomic<uint32_t> clicks{0};
 std::atomic<uint32_t> scroll{0};
 std::atomic<bool> active{false};
@@ -46,6 +48,10 @@ napi_value Read(napi_env env, napi_callback_info) {
   SetNumber(env, result, "key", key >= input::anonymous_press ? 0 : key);
   SetNumber(env, result, "typing", key >= input::anonymous_press ? 1 : 0);
   SetNumber(env, result, "password", key == input::password_press ? 1 : 0);
+#ifdef _WIN32
+  SetNumber(env, result, "passwordFocus", input::password_focused.load());
+#endif
+  SetNumber(env, result, "pointerMoved", input::pointer_moved.exchange(false));
   SetNumber(env, result, "clicks", input::clicks.exchange(0));
   SetNumber(env, result, "scroll", input::scroll.exchange(0));
   SetNumber(env, result, "active", input::active.load() ? 1 : 0);
@@ -65,10 +71,26 @@ napi_value SetPrivacy(napi_env env, napi_callback_info info) {
   if (static_cast<bool>(input::privacy_generation.load() & 1) != enabled) {
     input::last_privacy_change.store(input::EventClockMillis());
     input::privacy_generation++;
+#ifdef _WIN32
+    input::RefreshPasswordFocus();
+#endif
     input::pending_key = 0;
   }
   napi_value result;
   napi_get_undefined(env, &result);
+  return result;
+}
+
+napi_value Fullscreen(napi_env env, napi_callback_info info) {
+  napi_value arg, result;
+  size_t count = 1, length = 0;
+  void* bytes = nullptr;
+  uintptr_t handle = 0;
+  if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1 &&
+      napi_get_buffer_info(env, arg, &bytes, &length) == napi_ok && length > 0 && length <= sizeof(handle)) {
+    std::memcpy(&handle, bytes, length);
+  }
+  napi_get_boolean(env, handle && input::FullscreenOnPetDisplay(handle), &result);
   return result;
 }
 
@@ -83,6 +105,7 @@ void CleanUp(void*) {
   input::Stop();
   std::lock_guard<std::mutex> lock(input::key_mutex);
   input::pending_key = 0;
+  input::pointer_moved.store(false);
   input::clicks.store(0);
   input::scroll.store(0);
 }
@@ -96,6 +119,7 @@ napi_value Stop(napi_env env, napi_callback_info) {
 
 napi_value Init(napi_env env, napi_value exports) {
   const napi_property_descriptor methods[] = {
+      {"fullscreenOnPetDisplay", nullptr, Fullscreen, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"hasPermission", nullptr, Run<input::HasPermission>, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"requestPermission", nullptr, Run<input::RequestPermission>, nullptr, nullptr, nullptr, napi_default, nullptr},
 #ifdef __APPLE__

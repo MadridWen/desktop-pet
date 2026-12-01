@@ -405,8 +405,23 @@ function createScene(container, previewMaxScale) {
     }, duration));
   }
 
+  let restTimer, lastInteraction;
+  function settleBreathing() {
+    const remaining = 650 - (performance.now() - lastInteraction);
+    if (remaining > 0) restTimer = setTimeout(settleBreathing, Math.ceil(remaining));
+    else {
+      restTimer = null;
+      scene.classList.remove('interacting');
+    }
+  }
+
   function animate({ key, typing, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
     if (!sceneActive || scene.classList.contains('covering-eyes')) return;
+    lastInteraction = performance.now();
+    if (!restTimer) {
+      scene.classList.add('interacting');
+      restTimer = setTimeout(settleBreathing, 650);
+    }
     const pointerUsed = moved || clicks || scroll;
     if (pointerUsed) {
       mouseX = x * 4.5;
@@ -439,6 +454,9 @@ function createScene(container, previewMaxScale) {
   }
 
   function reset() {
+    clearTimeout(restTimer);
+    restTimer = null;
+    scene.classList.remove('interacting');
     clearKey();
     clearTimeout(idleTimer);
     cancelAnimationFrame(poseFrame);

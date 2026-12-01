@@ -213,6 +213,7 @@ function bindToggle(id, option) {
 }
 
 const updateClickThrough = bindToggle('click-through', 'clickThrough');
+const updateFullscreen = bindToggle('hide-on-fullscreen', 'hideOnFullscreen');
 const updatePrivacy = bindToggle('privacy-input', 'privacyInput');
 const updateSettingsButton = bindToggle('show-settings-button', 'showSettingsButton');
 
@@ -229,6 +230,8 @@ function update(state) {
   const retry = state.status === 'permission' || state.status === 'listener-error';
   get('open-permission').hidden = state.platform !== 'darwin' || !retry;
   get('check-permission').hidden = !retry;
+  updateFullscreen(state);
+  get('hide-on-fullscreen').closest('label').hidden = !state.canDetectFullscreen;
   updatePrivacy(state);
   get('privacy-input').disabled = get('toggle').disabled;
   const select = get('outfit');

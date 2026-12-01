@@ -68,10 +68,17 @@ jobs:
         run: node -e 'if (process.arch !== "${{ matrix.arch }}") process.exit(1)'
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - name: Install X11 development headers
+        if: matrix.target == 'linux'
+        run: sudo apt-get install -y libxcb1-dev
       - run: npm run build:native
       - name: Verify the native module loads
         run: |
           node -e 'const input = require("./native/build/Release/input.node"); if (input.takeActivity().active !== 0) process.exit(1); input.stop();'
+      - name: Check fullscreen restore and Chromium password focus on Windows
+        if: matrix.target == 'win'
+        timeout-minutes: 3
+        run: npm exec -- electron test/desktop-integration.cjs
       - name: Build the installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -145,7 +152,10 @@ jobs:
           cat > /tmp/blossom-release-notes.md <<'NOTES'
           ## 更新内容
 
-          - 更新「隐私输入」的设置说明，明确密码键位在开关关闭时也会隐藏，开启后桌宠会闭眼并用双手捂眼。
+          - 「设置 → 桌面」新增默认开启的「全屏时自动收起」。全屏视频或演示占用桌宠所在显示器时，桌宠自动隐藏并暂停联动，退出后恢复。手动隐藏优先。支持 Windows、macOS 和 Linux X11。
+          - 待机与打盹时，呼吸动画使用更少的样式更新。Windows 和 macOS 收到鼠标移动时会立即唤醒位置采样。
+          - 红蝶使用预先生成的闭眼图层，自定义头部缓存眼皮图层，再次切回时可以直接使用。
+          - Windows 开启隐私输入后，桌宠会在识别出的密码框中保持捂眼，焦点移到普通输入框后恢复。
 
           ## 下载与安装
 
