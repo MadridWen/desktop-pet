@@ -63,7 +63,7 @@ Windows 使用 Raw Input，macOS 使用只读 Quartz 事件监听。键盘输入
 
 ## 开发
 
-需要 Node.js 24、Python 3 和原生编译工具。Windows 使用 Visual Studio C++ Build Tools，macOS 使用 Xcode 命令行工具，Linux 需要 libxcb 开发头文件（Debian/Ubuntu 为 libxcb1-dev）。
+需要 Node.js 24、Python 3 和原生编译工具。Windows 使用 Visual Studio C++ Build Tools，macOS 使用 Xcode 命令行工具，Linux 需要 XCB 和 RandR 开发头文件（Debian/Ubuntu 为 `libxcb1-dev` 和 `libxcb-randr0-dev`）。
 
 ```sh
 npm ci

@@ -15,7 +15,7 @@ async function openCalibrationEditor(part, label, state) {
   const defaults = imageCalibration.defaultPoints(guide);
   let points = (state.calibration?.[part] || defaults).map(point => point.slice());
   const source = new Image();
-  source.src = `pet-image://part/${part}?v=${state.appearanceVersion}&raw=1`;
+  source.src = petImageUrl(part, state, true);
   try { await source.decode(); } catch { return { error: '读取素材失败，请重新打开校准。' }; }
 
   const dialog = document.getElementById('calibration-editor');

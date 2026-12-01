@@ -70,7 +70,7 @@ jobs:
       - run: npm run check
       - name: Install X11 development headers
         if: matrix.target == 'linux'
-        run: sudo apt-get install -y libxcb1-dev
+        run: sudo apt-get install -y libxcb1-dev libxcb-randr0-dev
       - run: npm run build:native
       - name: Verify the native module loads
         run: |

@@ -13,7 +13,7 @@
             "MACOSX_DEPLOYMENT_TARGET": "12.0"
           }
         }],
-        ["OS!='win' and OS!='mac'", { "sources": ["unsupported.cc", "fullscreen_x11.cc"], "libraries": ["-lxcb"] }]
+        ["OS!='win' and OS!='mac'", { "sources": ["unsupported.cc", "fullscreen_x11.cc"], "libraries": ["-lxcb-randr", "-lxcb"] }]
       ]
     }
   ]

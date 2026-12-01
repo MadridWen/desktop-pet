@@ -72,7 +72,9 @@ async function run() {
   await click('placement-save');
   await afterClose();
   const expected = { head: { x: 0, y: 8 } };
-  assert.deepEqual((await ui('deskPet.getState()')).placements, expected);
+  const saved = await ui('deskPet.getState()');
+  assert.deepEqual(saved.placements, expected);
+  assert.deepEqual(saved.imageVersions, original.imageVersions, 'offset edits must preserve image URLs');
   const changed = await until('The desktop pet did not receive the saved placement', async () => {
     const positions = await measure();
     return Math.abs(positions.head - before.head - 8 * before.scale) < .1 && positions;

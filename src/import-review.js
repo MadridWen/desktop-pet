@@ -68,7 +68,7 @@ async function reviewImageImport(state, part, label) {
   const save = element('image-review-save');
   const cancel = element('image-review-cancel');
   const sceneContainer = element('image-review-scene');
-  const currentUrl = name => 'pet-image://part/' + name + '?v=' + state.appearanceVersion;
+  const currentUrl = name => petImageUrl(name, state);
   const draftUrl = name => 'pet-image://draft/' + name + '?id=' + draft.id;
   let scene, player, saving = false, revision = 0, update = 0;
   let frame = part === 'head' || closed ? null : state.blinkFrame;

@@ -120,12 +120,13 @@ function bindScale(id, option) {
       let value;
       do {
         value = slider.valueAsNumber;
-        await api.setOptions({ [option]: value });
+        if (!await action(() => api.setOptions({ [option]: value }))) {
+          showScale(latest[option]);
+          break;
+        }
+        // Coalesce drag updates before writing the next size to disk.
+        await new Promise(resolve => setTimeout(resolve, 80));
       } while (slider.valueAsNumber !== value);
-    } catch (error) {
-      console.error(error);
-      showScale(latest?.[option] ?? 100);
-      report('大小调整未完成，请重试。');
     } finally {
       pending = false;
     }
@@ -228,7 +229,7 @@ function renderParts() {
     if (row.image.hidden) {
       row.image.removeAttribute('src');
     } else {
-      const url = 'pet-image://part/' + name + '?v=' + latest.appearanceVersion;
+      const url = petImageUrl(name, latest);
       if (row.image.src !== url) row.image.src = url;
     }
     row.detail.textContent = custom ? '自定义图片' : '默认素材';
@@ -372,10 +373,15 @@ get('sheet-import').addEventListener('click', () => editAppearance(async () => {
   return result;
 }));
 get('quit').addEventListener('click', () => action(api.quit));
-get('keyboard-layout').addEventListener('change', (event) =>
-  action(() => api.setOptions({ keyboardLayout: event.target.value })));
-get('character-preset').addEventListener('change', (event) =>
-  action(() => api.setOptions({ characterPreset: event.target.value })));
+for (const [id, option] of [['keyboard-layout', 'keyboardLayout'], ['character-preset', 'characterPreset']]) {
+  const select = get(id);
+  select.addEventListener('change', async () => {
+    const value = select.value;
+    if (!await action(() => api.setOptions({ [option]: value })) && select.value === value) {
+      select.value = latest[option];
+    }
+  });
+}
 get('reset-position').addEventListener('click', () => action(api.resetPosition));
 get('open-permission').addEventListener('click', () => action(api.permissionSettings));
 get('check-permission').addEventListener('click', () => action(api.checkPermission));

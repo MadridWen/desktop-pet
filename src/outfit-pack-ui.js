@@ -23,7 +23,7 @@ async function reviewOutfitPack(api, current) {
 
   function urlFor(part) {
     if (deviceSlots.includes(part)) {
-      return devices.checked ? packagedUrl(part) : 'pet-image://part/' + part + '?v=' + current.appearanceVersion;
+      return devices.checked ? packagedUrl(part) : petImageUrl(part, current);
     }
     if (part === 'head-blink') {
       return group.parts.includes('head-closed') ? packagedUrl(part) : '../assets/characters/red-butterfly/eye-blink.png';
