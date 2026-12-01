@@ -1,0 +1,52 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { app, nativeImage } = require('electron');
+const layout = require('../src/sheet-layout');
+const { decodeSheet, removeLightBorder, prepareSheet, previewSheet } = require('../src/sheet-import');
+
+function run() {
+  const tile = Buffer.alloc(9 * 9 * 4, 255);
+  for (let y = 2; y < 7; y++) for (let x = 2; x < 7; x++) {
+    if (x === 2 || x === 6 || y === 2 || y === 6) tile.fill(0, 4 * (y * 9 + x), 4 * (y * 9 + x) + 3);
+  }
+  const cleared = removeLightBorder(tile, 9, 9);
+  assert.equal(cleared[3], 0);
+  assert.equal(cleared[(4 * 9 + 4) * 4 + 3], 255, 'enclosed white should survive');
+  assert.equal(tile[3], 255, 'the original image can be restored by disabling cleanup');
+  assert.equal(removeLightBorder(Buffer.alloc(9 * 9 * 4), 9, 9), null);
+
+  const width = 512, height = 768;
+  const pixels = Buffer.alloc(width * height * 4), rects = {};
+  for (const slot of layout.slots) {
+    const rect = layout.pixelRect(slot.rect, width, height);
+    rects[slot.part] = rect;
+    for (let y = 0; y < rect.height; y++) for (let x = 0; x < rect.width; x++) {
+      const eye = slot.part === 'head-closed' && Math.abs(y / rect.height - .65) < .025 &&
+        [.35, .65].some(center => Math.abs(x / rect.width - center) < .045);
+      const i = ((y + rect.y) * width + x + rect.x) * 4;
+      pixels.writeUInt32LE(eye ? 0xff222222 : 0xffb57562, i);
+    }
+  }
+  const png = nativeImage.createFromBitmap(pixels, { width, height }).toPNG();
+  const draft = prepareSheet(png);
+  const preview = previewSheet(draft, rects, true);
+  assert.equal(preview.parts.length, 9);
+  assert.ok(preview.blinkFrame);
+  const revision = draft.revision;
+  assert.throws(() => previewSheet(draft, { ...rects, head: { ...rects.head, x: -1 } }, true), /裁剪框/);
+  assert.equal(draft.revision, revision, 'an invalid edit preserves the last usable revision');
+  const missing = previewSheet(draft, { ...rects, body: { x: 0, y: 0, width: 1, height: 1 } }, false);
+  assert.ok(missing.issues.body);
+  assert.ok(!missing.parts.includes('body'));
+  const identical = previewSheet(draft, { ...rects, 'head-closed': rects.head }, true);
+  assert.ok(!identical.parts.includes('head-closed'));
+  assert.equal(identical.blinkFrame, null);
+  const huge = Buffer.from(png);
+  huge.writeUInt32BE(0x7fffffff, 16);
+  assert.throws(() => decodeSheet(huge), /长图过大/);
+  assert.throws(() => decodeSheet(Buffer.from('invalid')), /有效的 PNG/);
+  console.log('PASS sheet bounds, background cleanup, paired eyes, revision recovery and decode limits');
+}
+
+app.whenReady().then(() => { run(); app.quit(); }).catch(error => { console.error(error); app.exit(1); });

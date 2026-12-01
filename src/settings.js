@@ -198,6 +198,9 @@ function renderParts() {
   get('outfit').disabled = !latest || importing;
   get('save-outfit').querySelector('button').disabled = !latest || importing;
   get('import-outfit-pack').disabled = get('export-outfit-pack').disabled = !latest || importing;
+  for (const id of ['sheet-copy-prompt', 'sheet-export-template', 'sheet-import']) {
+    get(id).disabled = !latest || importing;
+  }
   if (!latest) return;
   const available = Object.keys(calibrationLabels).filter(part => latest.custom.includes(part));
   if (calibrationPart.dataset.parts !== available.join(',')) {
@@ -351,6 +354,17 @@ get('import-outfit-pack').addEventListener('click', () => editAppearance(async (
   return result;
 }));
 get('show-pet').addEventListener('click', () => action(api.showPet));
+get('sheet-copy-prompt').addEventListener('click', () => action(() => api.copySheetPrompt(), '整图提示词已复制。'));
+get('sheet-export-template').addEventListener('click', () => editAppearance(async () => {
+  const result = await exportSheetLayoutTemplate();
+  if (result?.saved) report('长图模板已导出。');
+  return result;
+}));
+get('sheet-import').addEventListener('click', () => editAppearance(async () => {
+  const result = await reviewPetSheet(api, latest);
+  if (result?.saved) report('已从长图创建并切换到新造型。');
+  return result;
+}));
 get('quit').addEventListener('click', () => action(api.quit));
 get('keyboard-layout').addEventListener('change', (event) =>
   action(() => api.setOptions({ keyboardLayout: event.target.value })));

@@ -8,6 +8,8 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { deviceParts, validDeviceSetId, devicePartFile, maxPackBytes, encodePack, decodePack, installPack } = require('./outfit-pack');
 const imagePrompt = require('./image-prompts');
+const { maxSheetBytes, prepareSheet, previewSheet } = require('./sheet-import');
+const sheetLayout = require('./sheet-layout');
 const characterTemplate = require('./character-template');
 const calibration = require('./calibration');
 const partGuides = require('./part-guides');
@@ -36,7 +38,7 @@ const nativePath = app.isPackaged
 let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, lastPoint;
 let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
 let editingAppearance = false;
-let outfitPackDraft;
+let outfitPackDraft, sheetDraft;
 let dozeTimer, lastActivityAt, dozing = false;
 let eyesCovered = false, coverUntil = 0, secureInput = false, nextSecureCheck = 0;
 let fullscreenTimer, autoHidden = false, pendingOnboarding = false;
@@ -201,22 +203,23 @@ async function writeExportFile(file, data) {
 }
 
 async function exportImageTemplate(part, rendered) {
-  if (!parts.includes(part)) return { error: '没有找到这个部件的模板。' };
+  const sheet = part === 'sheet';
+  if (!sheet && !parts.includes(part)) return { error: '没有找到这个部件的模板。' };
   if (choosing) return { error: '已有文件选择窗口打开。' };
   const owner = settings;
-  const guide = partGuides[part];
+  const guide = sheet ? sheetLayout : partGuides[part];
   choosing = true;
   try {
     updateSettingsLayer();
     let data;
-    if (deviceParts.includes(part)) {
-      if (!(rendered instanceof Uint8Array) || rendered.byteLength > 2 * 1024 * 1024) {
-        return { error: '无法生成设备模板。' };
+    if (sheet || deviceParts.includes(part)) {
+      if (!(rendered instanceof Uint8Array) || rendered.byteLength > (sheet ? 8 : 2) * 1024 * 1024) {
+        return { error: '无法生成参考模板。' };
       }
       const png = Buffer.from(rendered);
       if (png.length < 24 || png.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
           png.readUInt32BE(16) !== guide.width || png.readUInt32BE(20) !== guide.height) {
-        return { error: '设备模板尺寸无效。' };
+        return { error: '参考模板尺寸无效。' };
       }
       data = png;
     } else if (part === 'head-closed') {
@@ -224,7 +227,8 @@ async function exportImageTemplate(part, rendered) {
     } else {
       data = characterTemplate(part, asset);
     }
-    const name = part === 'head-closed' ? '闭眼制作-当前睁眼原图' : guide.label + '-参考模板';
+    const name = sheet ? '桌宠长图-九部件参考模板'
+      : part === 'head-closed' ? '闭眼制作-当前睁眼原图' : guide.label + '-参考模板';
     const choice = await dialog.showSaveDialog(owner, {
       title: '导出参考模板', defaultPath: name + '.png', filters: [{ name: 'PNG', extensions: ['png'] }]
     });
@@ -311,12 +315,84 @@ function outfitPackImage(url) {
   return appearanceImageResponse(part, png, group.calibration[part]);
 }
 
+async function beginSheetImport() {
+  if (choosing) return { error: '已有文件选择窗口打开。' };
+  const owner = settings;
+  choosing = true;
+  sheetDraft = null;
+  try {
+    updateSettingsLayer();
+    const result = await dialog.showOpenDialog(owner, { title: '选择九部件长图', properties: ['openFile'],
+      filters: [{ name: 'PNG / JPEG', extensions: ['png', 'jpg', 'jpeg'] }] });
+    if (result.canceled) return {};
+    const [file] = result.filePaths;
+    const stat = await fsp.stat(file);
+    if (!stat.isFile() || stat.size > maxSheetBytes) return { error: '请选择 32 MB 以内的 PNG 或 JPEG 长图。' };
+    const buffer = await fsp.readFile(file);
+    if (owner !== settings || owner.isDestroyed()) return {};
+    const draft = prepareSheet(buffer);
+    const summary = previewSheet(draft, draft.rects, true);
+    draft.id = randomUUID();
+    draft.version = appearanceVersion;
+    sheetDraft = draft;
+    return { id: draft.id, filename: path.basename(file), width: draft.width, height: draft.height,
+      rects: draft.rects, removeBackground: true, ...summary };
+  } catch (error) {
+    console.error('Could not open sheet:', error.message);
+    return { error: error.code ? '长图读取失败，请重新选择文件。' : error.message };
+  } finally {
+    choosing = false;
+    updateSettingsLayer();
+  }
+}
+
+function updateSheetImport(id, rects, removeBackground = true) {
+  if (!sheetDraft || sheetDraft.id !== id || sheetDraft.version !== appearanceVersion) return { error: '当前造型已更改，请重新选择长图。' };
+  try {
+    return previewSheet(sheetDraft, rects, removeBackground === true);
+  } catch (error) { return { error: error.message }; }
+}
+
+function sheetImageBytes(url) {
+  const [, id, part] = url.pathname.split('/');
+  if (!sheetDraft || sheetDraft.id !== id || sheetDraft.version !== appearanceVersion) return null;
+  if (part === 'source') return sheetDraft.sourcePng;
+  if (url.searchParams.get('r') !== String(sheetDraft.revision)) return null;
+  if (part === 'head-blink') return sheetDraft.blink?.png;
+  return Object.hasOwn(sheetDraft.images, part) ? sheetDraft.images[part] : null;
+}
+
+function commitSheetImport(id, revision, name, devices) {
+  const draft = sheetDraft;
+  if (!draft || draft.id !== id || draft.version !== appearanceVersion || revision !== draft.revision) {
+    return { error: '裁剪预览已更改，请重新预览后再导入。' };
+  }
+  const required = devices === true ? [...characterParts, ...deviceParts] : characterParts;
+  for (const part of required) if (!draft.images[part]) return { error: '请先调整「' + partGuides[part].label + '」的裁剪框。' };
+  const preset = currentOutfit().characterPreset;
+  const presets = Object.fromEntries(characterPresets.map(p => [p, { images: {}, calibration: {} }]));
+  const shared = { keyboardLayout: config.keyboardLayout, images: {}, calibration: {} };
+  for (const [part, png] of Object.entries(draft.images)) {
+    const group = deviceParts.includes(part) ? shared : presets[preset];
+    group.images[part] = png;
+  }
+  presets[preset].blink = draft.blink;
+  const result = installNewOutfit({ characterPreset: preset, characterScale: 100, presets, devices: shared }, name, devices);
+  if (result.saved) sheetDraft = null;
+  return result;
+}
+
 function finishOutfitPack(token, name, devices) {
   if (!outfitPackDraft || token !== outfitPackDraft.token) return { error: '请选择要导入的造型包。' };
+  const result = installNewOutfit(outfitPackDraft.pack, name, devices);
+  if (result.saved) outfitPackDraft = null;
+  return result;
+}
+
+function installNewOutfit(pack, name, devices) {
   const label = typeof name === 'string' ? name.trim() : '';
   if (!label || label.length > 32) return { error: '请输入 1 至 32 个字符的造型名称。' };
   if (config.outfits.some(item => item.name === label)) return { error: '已有同名造型，请为新造型改名。' };
-  const { pack } = outfitPackDraft;
   const previous = config;
   const replaceDevices = devices === true;
   try {
@@ -332,7 +408,6 @@ function finishOutfitPack(token, name, devices) {
     console.error('Could not install outfit pack:', error.message);
     return { error: '造型包保存失败，请检查存储空间后重试。' };
   }
-  outfitPackDraft = null;
   blinkOverlay = loadActiveBlink(pack.presets[pack.characterPreset].blink);
   appearanceVersion++;
   syncWindows();
@@ -770,8 +845,9 @@ function showSettings() {
   settings.on('focus', () => {
     if (status === 'permission') updateListening();
   });
-  window.webContents.on('did-start-loading', () => { imageDraft = null; outfitPackDraft = null; });
+  window.webContents.on('did-start-loading', () => { imageDraft = null; outfitPackDraft = null; sheetDraft = null; });
   settings.on('closed', () => {
+    sheetDraft = null;
     outfitPackDraft = null;
     imageDraft = null;
     settings = null;
@@ -983,6 +1059,7 @@ function startApp() {
 
   protocol.handle('pet-image', async (request) => {
     const url = new URL(request.url);
+    if (url.hostname === 'sheet') return appearanceImageResponse(null, sheetImageBytes(url));
     if (url.hostname === 'outfit') return outfitPackImage(url);
     if (url.hostname === 'draft') return appearanceImageResponse(null, imageDraftBytes(url));
     const part = url.pathname.slice(1);
@@ -1025,6 +1102,7 @@ function startApp() {
   route('pet:quit', () => [settings], () => app.quit());
   route('pet:set-options', () => [settings], (_window, options) => changeOptions(options, true));
   appearanceRoute('pet:export-image-template', exportImageTemplate);
+  route('pet:copy-sheet-prompt', () => [settings], () => clipboard.writeText(sheetLayout.prompt));
   route('pet:copy-image-prompt', () => [settings], (_window, part) => {
     if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
     return clipboard.writeText(imagePrompt(part));
@@ -1038,6 +1116,12 @@ function startApp() {
   });
   appearanceRoute('pet:switch-outfit', switchOutfit);
   appearanceRoute('pet:export-outfit-pack', () => chooseOutfitPack(true));
+  appearanceRoute('pet:begin-sheet-import', beginSheetImport);
+  appearanceRoute('pet:preview-sheet', updateSheetImport);
+  appearanceRoute('pet:commit-sheet', commitSheetImport);
+  appearanceRoute('pet:cancel-sheet', id => {
+    if (sheetDraft?.id === id) sheetDraft = null;
+  });
   appearanceRoute('pet:begin-outfit-pack', () => chooseOutfitPack(false));
   appearanceRoute('pet:finish-outfit-pack', finishOutfitPack);
   appearanceRoute('pet:cancel-outfit-pack', token => {

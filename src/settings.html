@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="outfit-pack.css">
   <link rel="stylesheet" href="calibration.css">
   <link rel="stylesheet" href="import-review.css">
+  <link rel="stylesheet" href="sheet-import.css">
   <script defer src="part-guides.js"></script>
   <script defer src="keyboard.js"></script>
   <script defer src="image-templates.js"></script>
@@ -21,6 +22,9 @@
   <script defer src="preview-actions.js"></script>
   <script defer src="import-review.js"></script>
   <script defer src="outfit-pack-ui.js"></script>
+  <script defer src="sheet-layout.js"></script>
+  <script defer src="sheet-template.js"></script>
+  <script defer src="sheet-import-ui.js"></script>
   <script defer src="settings.js"></script>
 </head>
 <body>
@@ -114,6 +118,15 @@
             <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
           </div>
           <div class="settings-group">
+            <h2>整张素材图导入</h2>
+            <p class="detail">复制一条提示词，让 AI 把头部、躯干、手臂和键鼠画在同一张竖图上。选择这张图片即可裁剪成新造型。</p>
+            <div class="outfit-pack-actions">
+              <button id="sheet-copy-prompt" type="button" class="outlined" disabled>复制整图提示词</button>
+              <button id="sheet-export-template" type="button" class="quiet" disabled>导出长图模板</button>
+              <button id="sheet-import" type="button" class="outlined" disabled>选择长图</button>
+            </div>
+          </div>
+          <div class="settings-group">
             <h2>角色素材</h2>
             <div class="appearance-selector">
               <label for="character-preset">角色套装</label>
@@ -203,6 +216,53 @@
     <div class="image-review-footer">
       <button id="image-review-cancel" type="button" class="outlined" autofocus>取消</button>
       <button id="image-review-save" type="button" class="primary">确认导入</button>
+    </div>
+  </dialog>
+  <dialog id="sheet-dialog" aria-labelledby="sheet-title">
+    <h2 id="sheet-title">裁剪长图</h2>
+    <section id="sheet-crop-step">
+      <p class="detail" id="sheet-file"></p>
+      <div class="sheet-crop-layout">
+        <div class="sheet-board-area">
+          <div id="sheet-crop-stage" aria-label="原图裁剪区域">
+            <img id="sheet-source" alt="待裁剪的素材长图" draggable="false">
+            <div id="sheet-regions"></div>
+          </div>
+        </div>
+        <div class="sheet-crop-controls">
+          <label for="sheet-part">当前部件</label>
+          <select id="sheet-part"></select>
+          <div id="sheet-crop-preview"><canvas aria-label="所选部件裁剪效果"></canvas></div>
+          <p class="detail">拖动选框移动部件范围，拖动边缘圆点调整大小。方向键微调，按住 Shift 加快。</p>
+          <fieldset class="sheet-coordinates">
+            <legend>裁剪范围（像素）</legend>
+            <label>左 <input id="sheet-x" type="number" step="1"></label>
+            <label>上 <input id="sheet-y" type="number" step="1"></label>
+            <label>宽 <input id="sheet-width" type="number" step="1"></label>
+            <label>高 <input id="sheet-height" type="number" step="1"></label>
+          </fieldset>
+          <button id="sheet-reset" type="button" class="quiet">重置当前选框</button>
+          <label class="sheet-background-option"><input id="sheet-remove-background" type="checkbox" checked> 去除与边缘相连的浅色底</label>
+        </div>
+      </div>
+    </section>
+    <section id="sheet-preview-step" hidden>
+      <div id="sheet-preview" aria-label="长图组装效果"></div>
+      <div id="sheet-play" class="image-review-actions" role="group" aria-label="试播长图造型">
+        <button type="button" class="outlined" data-action="typing">打字</button>
+        <button type="button" class="outlined" data-action="mouse">握鼠标</button>
+        <button type="button" class="outlined" data-action="blink">眨眼</button>
+      </div>
+      <label class="sheet-name-label">新造型名称 <input id="sheet-name" type="text" maxlength="32" required></label>
+      <label><input id="sheet-devices" type="checkbox"> 用长图中的键盘和鼠标替换共享设备</label>
+      <p id="sheet-warnings" class="detail" role="status"></p>
+    </section>
+    <p id="sheet-status" role="status"></p>
+    <div class="sheet-footer">
+      <button id="sheet-cancel" class="quiet" type="button">取消</button>
+      <button id="sheet-back" class="outlined" type="button" hidden>返回裁剪</button>
+      <button id="sheet-next" class="primary" type="button">预览桌宠</button>
+      <button id="sheet-apply" class="primary" type="button" hidden>导入为新造型</button>
     </div>
   </dialog>
   <dialog id="calibration-editor" aria-labelledby="calibration-title">
