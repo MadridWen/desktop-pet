@@ -22,6 +22,7 @@ function createScene(container, previewMaxScale, imageUrl) {
         <div class="desk-shadow"></div>
         <div class="avatar-core avatar-body">
           <img class="part body" data-part="body" data-placement-part="body" alt="">
+          <span class="neck-underlay"></span>
         </div>
         <div class="avatar-core avatar-head">
           <div class="head-frame" data-placement-part="head">
@@ -694,6 +695,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       scene.classList.toggle('shared-right-sleeve', sharedCap);
       scene.classList.toggle('butterfly-armhole', butterfly && sharedCap && !state.custom.includes('body'));
       scene.classList.toggle('butterfly-hair', butterfly && !state.custom.includes('head'));
+      scene.classList.toggle('butterfly-neck', butterfly && !state.custom.includes('head') && !state.custom.includes('body'));
       if (butterfly || state.custom.includes('head')) defaultDetails.hidden = true;
       for (const part of scene.querySelectorAll('[data-part]')) {
         const name = part.dataset.part;

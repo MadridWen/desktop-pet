@@ -87,6 +87,25 @@ async function run() {
   assert.ok(stale.error);
   assert.deepEqual((await ui('deskPet.getState()')).placements, expected);
   console.log('PASS legacy defaults, cancel, saved head and blink alignment, stationary collar and stale edit rejection');
+
+  await ui("deskPet.setOptions({ characterPreset: 'red-butterfly' })");
+  await until('Red Butterfly did not load', () => readPet("document.querySelector('.head').naturalWidth === 800"));
+  // On the 544 × 552 torso, y=8 lies above the flat cut at y=14. These x values
+  // are just inside each neck contour, where a gap would expose the dark hair.
+  const samples = await readPet(`(() => {
+    const body = document.querySelector('.body').getBoundingClientRect();
+    return [236, 309].map(x => ({
+      x: Math.round(body.left + body.width * x / 544), y: Math.round(body.top + body.height * 8 / 552),
+      width: 1, height: 1
+    }));
+  })()`);
+  for (const sample of samples) {
+    await until('The neck should meet both sides of the jaw without a dark gap', async () => {
+      const pixel = (await pet.webContents.capturePage(sample)).toBitmap();
+      return pixel.length >= 4 && pixel[3] > 210 && Math.min(...pixel.subarray(0, 3)) > 110;
+    });
+  }
+  console.log('PASS Red Butterfly neck meets the jaw on both sides');
 }
 
 run().then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });
