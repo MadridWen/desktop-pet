@@ -62,7 +62,9 @@ async function run() {
       field.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
   }
-  const afterClose = () => until('Editor did not close', () => ui('!document.getElementById("placement-editor").open'));
+  const afterClose = () => until('Editor did not finish closing', () => ui(`
+    !document.getElementById('placement-editor').open && !document.getElementById('placement-open').disabled
+  `));
   await lowerHead();
   await click('placement-cancel');
   await afterClose();
@@ -72,7 +74,9 @@ async function run() {
   await click('placement-save');
   await afterClose();
   const expected = { head: { x: 0, y: 8 } };
-  assert.deepEqual((await ui('deskPet.getState()')).placements, expected);
+  const saved = await ui('deskPet.getState()');
+  assert.deepEqual(saved.placements, expected);
+  assert.deepEqual(saved.imageVersions, original.imageVersions, 'offset edits must preserve image URLs');
   const changed = await until('The desktop pet did not receive the saved placement', async () => {
     const positions = await measure();
     return Math.abs(positions.head - before.head - 8 * before.scale) < .1 && positions;

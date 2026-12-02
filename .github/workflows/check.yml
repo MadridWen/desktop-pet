@@ -1,0 +1,86 @@
+name: Check pull requests
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-pet-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.changes.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: |
+          paths=$(git diff --name-only HEAD^1 HEAD -- native src test package.json package-lock.json .github/workflows/check.yml)
+          if [[ -n "$paths" ]]; then
+            echo 'desktop=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+
+  desktop:
+    needs: check
+    if: needs.check.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install X11 development and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxcb-randr0-dev xvfb xauth xfwm4 dbus-x11 x11-utils x11-xserver-utils
+      - run: npm run build:native
+      - name: Run the desktop tests on two X11 monitors
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s '-screen 0 1600x900x24 -noreset' dbus-run-session -- bash -e <<'BASH'
+          export XDG_SESSION_TYPE=x11 DESK_PET_X11_TWO_MONITORS=1
+          unset WAYLAND_DISPLAY
+          xrandr --setmonitor left 800/212x900/238+0+0 screen
+          xrandr --setmonitor right 800/212x900/238+800+0 none
+          xfwm4 --compositor=on &
+          wm=$!
+          trap 'kill "$wm" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; then break; fi
+            sleep .1
+          done
+          xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'
+          npm exec -- electron --no-sandbox test/desktop-integration.cjs
+          for fixture in test/*.integration.cjs; do
+            npm exec -- electron --no-sandbox "$fixture"
+          done
+          BASH
+      - name: Run the desktop tests on Windows and macOS
+        if: runner.os != 'Linux'
+        run: |
+          npm exec -- electron test/desktop-integration.cjs
+          for fixture in test/*.integration.cjs; do
+            npm exec -- electron "$fixture"
+          done

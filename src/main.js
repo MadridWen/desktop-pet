@@ -22,6 +22,8 @@ const launchAtLogin = require('./launch-at-login');
 const { characterParts, characterPresets, blinkSetting, isCharacterScale, loadOutfits, partPath, copyOutfit } = require('./outfits');
 const keyboardLayouts = ['full', 'tkl'];
 const parts = [...characterParts, ...keyboardLayouts.map((layout) => 'keyboard-' + layout), 'mouse', 'head-closed'];
+const imageVersions = Object.fromEntries([...parts, 'head-blink'].map(part => [part, 0]));
+const settingsSaveError = '设置保存失败，请检查存储空间和权限后重试。';
 const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
 const hiddenPetReleaseDelay = 30_000;
@@ -36,7 +38,7 @@ const nativePath = app.isPackaged
   ? path.join(process.resourcesPath, 'input.node')
   : path.join(__dirname, '..', 'native', 'build', 'Release', 'input.node');
 
-let pet, settings, tray, dataDir, config, input, timer, moveTimer, saveTimer, lastPoint;
+let pet, settings, tray, dataDir, config, input, timer, moveTimer, lastPoint;
 let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
 let editingAppearance = false;
 let outfitPackDraft, sheetDraft;
@@ -85,11 +87,10 @@ function loadConfig() {
   };
 }
 
-function saveConfig() {
-  clearTimeout(saveTimer);
+function saveConfig(next = config) {
   const file = path.join(dataDir, 'settings.json');
   try {
-    fs.writeFileSync(file + '.tmp', JSON.stringify(config, null, 2));
+    fs.writeFileSync(file + '.tmp', JSON.stringify(next, null, 2));
     fs.renameSync(file + '.tmp', file);
     return true;
   } catch (error) {
@@ -105,6 +106,25 @@ function currentOutfit() {
 function activeCalibration() {
   const outfit = currentOutfit();
   return { ...config.deviceCalibration, ...outfit.calibration?.[outfit.characterPreset] };
+}
+
+function imageSources() {
+  const markers = activeCalibration();
+  return Object.fromEntries(Object.keys(imageVersions).map(part => [part, {
+    file: part === 'head-blink' ? blinkOverlay?.png : activePartFile(part),
+    markers: JSON.stringify(markers[part])
+  }]));
+}
+
+function updateImageVersions(previous) {
+  const next = imageSources();
+  for (const part of Object.keys(imageVersions)) {
+    const before = previous[part];
+    const after = next[part];
+    const sameFile = before.file === after.file ||
+      (Buffer.isBuffer(before.file) && Buffer.isBuffer(after.file) && before.file.equals(after.file));
+    if (!sameFile || before.markers !== after.markers) imageVersions[part]++;
+  }
 }
 
 function savePlacements(version, offsets) {
@@ -143,6 +163,7 @@ function setCalibration(part, points, version) {
     else delete map[part];
     return { error: '校准保存失败，请重试。' };
   }
+  imageVersions[part]++;
   appearanceVersion++;
   syncWindows();
   return {};
@@ -190,6 +211,7 @@ function bundledButterflyBlink() {
 }
 
 function activateOutfit(outfit) {
+  const previousImages = imageSources();
   const previous = config.outfitId;
   config.outfitId = outfit.id;
   if (!saveConfig()) {
@@ -197,6 +219,7 @@ function activateOutfit(outfit) {
     return false;
   }
   blinkOverlay = loadActiveBlink();
+  updateImageVersions(previousImages);
   appearanceVersion++;
   syncWindows();
   return true;
@@ -419,6 +442,7 @@ function installNewOutfit(pack, name, devices) {
   if (!label || label.length > 32) return { error: '请输入 1 至 32 个字符的造型名称。' };
   if (config.outfits.some(item => item.name === label)) return { error: '已有同名造型，请为新造型改名。' };
   const previous = config;
+  const previousImages = imageSources();
   const replaceDevices = devices === true;
   try {
     installPack(dataDir, pack, label, replaceDevices, (outfit, deviceSetId) => {
@@ -434,6 +458,7 @@ function installNewOutfit(pack, name, devices) {
     return { error: '造型包保存失败，请检查存储空间后重试。' };
   }
   blinkOverlay = loadActiveBlink(pack.presets[pack.characterPreset].blink);
+  updateImageVersions(previousImages);
   appearanceVersion++;
   syncWindows();
   if (replaceDevices && validDeviceSetId(previous.deviceSetId)) {
@@ -475,7 +500,8 @@ function state() {
     platform: process.platform,
     custom: hasCustomBlink ? custom : custom.filter((part) => part !== 'head-closed'),
     blinkFrame: blinkOverlay?.frame || null,
-    appearanceVersion
+    appearanceVersion,
+    imageVersions: { ...imageVersions }
   };
 }
 
@@ -646,9 +672,8 @@ function updateListening(request = false) {
   return syncWindows();
 }
 
-function petBounds() {
-  const [width, height] = baseSize.map((size) => Math.round(size * config.scale / 100));
-  const box = config.position;
+function petBounds({ scale, position: box } = config) {
+  const [width, height] = baseSize.map((size) => Math.round(size * scale / 100));
   const display = box
     ? screen.getDisplayMatching({ ...box, width, height })
     : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -826,17 +851,13 @@ function createPet() {
 }
 
 function resetPetPosition() {
-  config.position = null;
-  const bounds = petBounds();
+  const bounds = petBounds({ scale: config.scale, position: null });
+  const { x, y } = bounds;
+  const next = { ...config, position: { x, y } };
+  if (!saveConfig(next)) return { error: settingsSaveError };
+  config = next;
   clearTimeout(moveTimer);
-  if (pet) {
-    pet.setBounds(bounds);
-    rememberPosition();
-  } else {
-    const { x, y } = bounds;
-    config.position = { x, y };
-    saveConfig();
-  }
+  pet?.setBounds(bounds);
   showPet();
 }
 
@@ -885,6 +906,14 @@ function showSettings() {
   settings.loadFile(entry('settings.html'));
 }
 
+function changeTrayOptions(options) {
+  const result = changeOptions(options, true);
+  if (result.error) {
+    refreshTray();
+    dialog.showErrorBox('花影桌宠', result.error);
+  } else if (options.enabled && status !== 'on') showSettings();
+}
+
 function refreshTray() {
   if (!tray || quitting) return;
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -893,16 +922,14 @@ function refreshTray() {
       if (petRequested) hidePet();
       else showPet();
     } },
-    { label: config.enabled ? '暂停输入联动' : '开启输入联动', enabled: supportsInput, click: () => {
-      changeOptions({ enabled: !config.enabled }, true);
-      if (config.enabled && status !== 'on') showSettings();
-    } },
+    { label: config.enabled ? '暂停输入联动' : '开启输入联动', enabled: supportsInput,
+      click: () => changeTrayOptions({ enabled: !config.enabled }) },
     { label: '隐私输入', type: 'checkbox', enabled: supportsInput, checked: config.privacyInput,
-      click: (item) => changeOptions({ privacyInput: item.checked }) },
+      click: (item) => changeTrayOptions({ privacyInput: item.checked }) },
     { label: '鼠标穿透', type: 'checkbox', checked: config.clickThrough, click: (item) =>
-      changeOptions({ clickThrough: item.checked }) },
+      changeTrayOptions({ clickThrough: item.checked }) },
     { label: '显示桌宠设置按钮', type: 'checkbox', checked: config.showSettingsButton, click: (item) =>
-      changeOptions({ showSettingsButton: item.checked }) },
+      changeTrayOptions({ showSettingsButton: item.checked }) },
     { type: 'separator' },
     { label: '退出花影桌宠', click: () => app.quit() }
   ]));
@@ -910,62 +937,110 @@ function refreshTray() {
 
 function changeOptions(options, requestPermission = false) {
   const { enabled, hideOnFullscreen, privacyInput, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
-  if (!editingAppearance && characterPresets.includes(characterPreset) && currentOutfit().characterPreset !== characterPreset) {
-    currentOutfit().characterPreset = characterPreset;
+  const previous = config;
+  const outfit = currentOutfit();
+  const next = { ...previous, onboarded: true };
+  const nextOutfit = { ...outfit };
+  const presetChanged = characterPresets.includes(characterPreset) && outfit.characterPreset !== characterPreset;
+  if (presetChanged && editingAppearance) return { error: '请等待当前外观操作完成。' };
+  if (presetChanged) nextOutfit.characterPreset = characterPreset;
+  if (isCharacterScale(characterScale)) nextOutfit.characterScale = characterScale;
+  if (presetChanged || nextOutfit.characterScale !== outfit.characterScale) {
+    next.outfits = previous.outfits.map(item => item === outfit ? nextOutfit : item);
+  }
+  if (typeof hideOnFullscreen === 'boolean') next.hideOnFullscreen = hideOnFullscreen;
+  if (typeof enabled === 'boolean') next.enabled = enabled;
+  if (typeof privacyInput === 'boolean') next.privacyInput = privacyInput;
+  if (typeof clickThrough === 'boolean') next.clickThrough = clickThrough;
+  if (typeof showSettingsButton === 'boolean') next.showSettingsButton = showSettingsButton;
+  if (keyboardLayouts.includes(keyboardLayout)) next.keyboardLayout = keyboardLayout;
+  if (isPetScale(scale)) next.scale = scale;
+
+  let bounds;
+  if (next.scale !== previous.scale && pet) {
+    bounds = petBounds({ scale: next.scale, position: pet.getBounds() });
+    next.position = { x: bounds.x, y: bounds.y };
+  }
+  if (!saveConfig(next)) return { error: settingsSaveError };
+  const previousImages = presetChanged ? imageSources() : null;
+  config = next;
+  if (presetChanged) {
     blinkOverlay = loadActiveBlink();
+    updateImageVersions(previousImages);
     appearanceVersion++;
   }
-  if (typeof hideOnFullscreen === 'boolean') {
-    config.hideOnFullscreen = hideOnFullscreen;
-    syncFullscreen();
-  }
-  if (typeof enabled === 'boolean') config.enabled = enabled;
-  if (typeof privacyInput === 'boolean' && config.privacyInput !== privacyInput) {
-    input?.setPrivacy(privacyInput);
-    config.privacyInput = privacyInput;
+  if (next.privacyInput !== previous.privacyInput) {
+    input?.setPrivacy(next.privacyInput);
     resetPrivacyPose();
     send(pet, 'pet:reset');
     send(settings, 'pet:reset');
   }
-  if (typeof clickThrough === 'boolean') {
-    config.clickThrough = clickThrough;
-    pet?.setIgnoreMouseEvents(clickThrough);
-  }
-  if (typeof showSettingsButton === 'boolean') config.showSettingsButton = showSettingsButton;
-  if (isPetScale(scale) && scale !== config.scale) {
-    config.scale = scale;
-    if (pet) {
-      config.position = pet.getBounds();
-      pet.setBounds(petBounds());
-      const { x, y } = pet.getBounds();
-      config.position = { x, y };
-    }
-  }
-  if (isCharacterScale(characterScale)) currentOutfit().characterScale = characterScale;
-  if (keyboardLayouts.includes(keyboardLayout)) config.keyboardLayout = keyboardLayout;
-  config.onboarded = true;
-  if (enabled === undefined && hideOnFullscreen === undefined && privacyInput === undefined && clickThrough === undefined &&
-      showSettingsButton === undefined && keyboardLayout === undefined && characterPreset === undefined) {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveConfig, 250);
-    return syncWindows(false);
-  }
-  saveConfig();
-  return typeof enabled === 'boolean' ? updateListening(requestPermission && enabled) : syncWindows();
+  if (next.clickThrough !== previous.clickThrough) pet?.setIgnoreMouseEvents(next.clickThrough);
+  if (bounds) pet.setBounds(bounds);
+  if (next.hideOnFullscreen !== previous.hideOnFullscreen) syncFullscreen();
+  if (typeof enabled === 'boolean') return updateListening(requestPermission && enabled);
+  const trayChanged = next.privacyInput !== previous.privacyInput || next.clickThrough !== previous.clickThrough ||
+    next.showSettingsButton !== previous.showSettingsButton;
+  return syncWindows(trayChanged);
 }
 
-function syncAppearance(part, nextBlinkOverlay = null) {
-  const outfitCalibration = currentOutfit().calibration?.[currentOutfit().characterPreset];
-  const markers = calibration.isDevice(part) ? config.deviceCalibration : outfitCalibration;
+function settingsForImage(part, overlay) {
+  const outfit = currentOutfit();
+  const preset = outfit.characterPreset;
+  const device = calibration.isDevice(part);
+  const markers = device ? config.deviceCalibration : outfit.calibration[preset];
+  const next = { ...config };
+  const changed = {};
   if (markers && Object.hasOwn(markers, part)) {
-    delete markers[part];
-    saveConfig();
+    const remaining = { ...markers };
+    delete remaining[part];
+    if (device) next.deviceCalibration = remaining;
+    else changed.calibration = { ...outfit.calibration, [preset]: remaining };
   }
   if (part === 'head' || part === 'head-closed') {
-    const outfit = currentOutfit();
-    outfit[blinkSetting(outfit.characterPreset)] = Boolean(nextBlinkOverlay);
-    blinkOverlay = loadActiveBlink(nextBlinkOverlay);
-    saveConfig();
+    const flag = blinkSetting(preset);
+    if (outfit[flag] !== Boolean(overlay)) changed[flag] = Boolean(overlay);
+  }
+  if (Object.keys(changed).length) {
+    next.outfits = config.outfits.map(item => item === outfit ? { ...outfit, ...changed } : item);
+  }
+  return next.outfits !== config.outfits || next.deviceCalibration !== config.deviceCalibration ? next : null;
+}
+
+function updatePartImage(part, destination, replacement, overlay) {
+  const exists = fs.existsSync(destination);
+  if (!exists && !replacement) return;
+  const next = settingsForImage(part, overlay);
+  // Keep the previous artwork until its calibration or blink settings have been saved.
+  const backup = exists && next ? destination + '.' + randomUUID() + '.bak' : null;
+  if (backup) fs.copyFileSync(destination, backup, fs.constants.COPYFILE_EXCL);
+  let changed = false;
+  let removeBackup = true;
+  try {
+    if (replacement) fs.renameSync(replacement, destination);
+    else fs.rmSync(destination, { force: true });
+    changed = true;
+    if (next && !saveConfig(next)) throw new Error(settingsSaveError);
+  } catch (error) {
+    if (changed) {
+      if (backup) {
+        removeBackup = false;
+        fs.renameSync(backup, destination);
+      } else fs.rmSync(destination, { force: true });
+    }
+    throw error;
+  } finally {
+    if (backup && removeBackup) {
+      try { fs.rmSync(backup, { force: true }); }
+      catch (error) { console.error('Could not clean image backup:', error.message); }
+    }
+  }
+  if (next) config = next;
+  imageVersions[part]++;
+  if (part === 'head' || part === 'head-closed') {
+    blinkOverlay = loadActiveBlink(overlay);
+    imageVersions['head-blink']++;
+    if (part === 'head') imageVersions['head-closed']++;
   }
   appearanceVersion++;
   syncWindows();
@@ -1037,15 +1112,17 @@ async function commitImage(id, revision) {
     return { error: '请先调整双眼选区，再确认眨眼预览。' };
   }
   const destination = partFile(draft.part);
+  const temporary = destination + '.' + randomUUID() + '.tmp';
   try {
-    await fsp.writeFile(destination + '.tmp', draft.selection?.png ?? draft.png);
-    await fsp.rename(destination + '.tmp', destination);
-    syncAppearance(draft.part, draft.selection?.blink);
+    await fsp.writeFile(temporary, draft.selection?.png ?? draft.png, { flag: 'wx' });
+    updatePartImage(draft.part, destination, temporary, draft.selection?.blink);
     imageDraft = null;
     return {};
   } catch (error) {
     console.error('Could not save image:', error.message);
     return { error: '图片保存失败，请重试。' };
+  } finally {
+    await fsp.rm(temporary, { force: true }).catch(error => console.error('Could not clean temporary image:', error.message));
   }
 }
 
@@ -1089,7 +1166,8 @@ function startApp() {
     if (url.hostname === 'outfit') return outfitPackImage(url);
     if (url.hostname === 'draft') return appearanceImageResponse(null, imageDraftBytes(url));
     const part = url.pathname.slice(1);
-    if (url.hostname !== 'part' || url.searchParams.get('v') !== String(appearanceVersion)) {
+    if (url.hostname !== 'part' || !Object.hasOwn(imageVersions, part) ||
+        url.searchParams.get('v') !== String(imageVersions[part])) {
       return new Response(null, { status: 404 });
     }
     const markers = url.searchParams.has('raw') ? null : activeCalibration()[part];
@@ -1163,9 +1241,7 @@ function startApp() {
   appearanceRoute('pet:reset-image', async part => {
     if (!parts.includes(part)) return {};
     try {
-      // Complete a slot reset before a preset switch can change its destination.
-      fs.rmSync(partFile(part), { force: true });
-      syncAppearance(part);
+      updatePartImage(part, partFile(part));
       return {};
     } catch {
       return { error: '无法恢复默认图片，请重试。' };

@@ -11,6 +11,8 @@ const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 
 const fixture = process.argv.includes('--field-fixture');
+const twoMonitors = process.platform === 'linux' && process.env.DESK_PET_X11_TWO_MONITORS === '1';
+const leftPosition = { x: 120, y: 390 };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'blossom-desktop-test-'));
 app.setPath('userData', profile);
 app.once('quit', () => {
@@ -27,15 +29,21 @@ async function until(label, predicate, timeout = 12000) {
 
 async function runFixture() {
   await app.whenReady();
-  const window = new BrowserWindow({ width: 520, height: 360 });
+  const window = new BrowserWindow({ width: 520, height: 360, ...(twoMonitors ? { x: 80, y: 80 } : {}) });
+  let overlay;
   await window.loadURL('data:text/html,<label>Ordinary<input id="ordinary"></label><label>Password<input id="password" type="password"></label>');
   window.show();
   window.focus();
-  process.on('message', async command => {
+  process.on('message', async ({ action: command, position }) => {
     try {
       if (command === 'fullscreen' || command === 'windowed') window.setFullScreen(command === 'fullscreen');
       else if (command === 'maximize') window.maximize();
       else if (command === 'restore') window.unmaximize();
+      else if (command === 'show-overlay') {
+        overlay = new BrowserWindow({ ...position, width: 160, height: 140, frame: false, alwaysOnTop: true, show: false });
+        await overlay.loadURL('data:text/html,Small overlay');
+        overlay.show();
+      } else if (command === 'hide-overlay') overlay.close();
       else if (command === 'quit') return app.quit();
       else {
         window.focus();
@@ -50,7 +58,8 @@ async function runFixture() {
 async function runDesktop() {
   const appearance = path.join(profile, 'appearance');
   fs.mkdirSync(appearance);
-  fs.writeFileSync(path.join(appearance, 'settings.json'), JSON.stringify({ onboarded: true, enabled: true, privacyInput: true }));
+  fs.writeFileSync(path.join(appearance, 'settings.json'), JSON.stringify({ onboarded: true, enabled: true, privacyInput: true,
+    position: twoMonitors ? leftPosition : null }));
   require('../src/main');
   await app.whenReady();
   const find = file => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/' + file));
@@ -88,8 +97,8 @@ async function runDesktop() {
     '--force-renderer-accessibility', __filename, '--field-fixture'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const messages = [];
   child.on('message', value => messages.push(value));
-  async function command(action) {
-    child.send(action);
+  async function command(action, position) {
+    child.send({ action, position });
     await until(action, () => messages.shift() === 'done');
   }
   try {
@@ -110,6 +119,20 @@ async function runDesktop() {
     await command('fullscreen');
     await until('fullscreen auto-hide', () => !pet.isVisible());
     if (process.platform === 'win32') assert.equal((await getState()).status, 'paused');
+    if (process.platform === 'linux') {
+      const { x, y, width, height } = pet.getBounds();
+      await command('show-overlay', { x: x + Math.floor(width / 2) - 80, y: y + Math.floor(height / 2) - 70 });
+      await wait(1600);
+      assert(!pet.isVisible(), 'a small overlay above the pet must leave it hidden');
+      await command('hide-overlay');
+      if (twoMonitors) {
+        pet.setPosition(900, leftPosition.y);
+        await until('pet visible on the other monitor', () => pet.isVisible());
+        pet.setPosition(leftPosition.x, leftPosition.y);
+        await until('pet hidden again on the fullscreen monitor', () => !pet.isVisible());
+        console.log('PASS fullscreen only hides the pet on its X11 monitor');
+      }
+    }
     await command('windowed');
     await until('automatic return', () => pet.isVisible());
     await command('fullscreen');
@@ -120,7 +143,7 @@ async function runDesktop() {
     assert.equal(pet.isVisible(), false, 'manual hide must win over automatic return');
     console.log('PASS desktop fullscreen, restore, manual hide and supported password focus checks');
   } finally {
-    if (child.connected) child.send('quit');
+    if (child.connected) child.send({ action: 'quit' });
   }
 }
 (fixture ? runFixture() : runDesktop().then(() => app.quit())).catch(error => { console.error(error); app.exit(1); });

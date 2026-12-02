@@ -168,7 +168,7 @@ async function reviewPetSheet(api, current) {
   }
 
   function imageUrl(part) {
-    if (deviceParts.includes(part) && !devices.checked) return 'pet-image://part/' + part + '?v=' + current.appearanceVersion;
+    if (deviceParts.includes(part) && !devices.checked) return petImageUrl(part, current);
     if (part === 'head-blink' || candidate.parts.includes(part)) {
       return 'pet-image://sheet/' + sheet.id + '/' + part + '?r=' + candidate.revision;
     }

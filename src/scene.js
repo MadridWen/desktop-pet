@@ -3,6 +3,10 @@
 // The bundled eye overlay is painted on the default head's 400 × 448 canvas.
 const defaultBlinkFrame = { width: 400, height: 448, top: 224, bottom: 282 };
 
+function petImageUrl(part, state, raw = false) {
+  return `pet-image://part/${part}?v=${state.imageVersions[part]}${raw ? '&raw=1' : ''}`;
+}
+
 function createScene(container, previewMaxScale, imageUrl) {
   function armMarkup(pose, part) {
     const image = `<img class="part ${part}" data-part="${part}" alt="">`;
@@ -543,7 +547,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   poseHands();
 
   function partUrl(part, state) {
-    return imageUrl?.(part, state) ?? 'pet-image://part/' + part + '?v=' + state.appearanceVersion;
+    return imageUrl?.(part, state) ?? petImageUrl(part, state);
   }
 
   function customImageUrl(part, state) {
@@ -663,7 +667,8 @@ function createScene(container, previewMaxScale, imageUrl) {
       for (const part of scene.querySelectorAll('[data-part]')) {
         const name = part.dataset.part;
         part.classList.toggle('custom', butterfly || state.custom.includes(name));
-        part.src = partUrl(name, state);
+        const url = partUrl(name, state);
+        if (part.getAttribute('src') !== url) part.src = url;
       }
       poseHands();
       updateBlink(state);
