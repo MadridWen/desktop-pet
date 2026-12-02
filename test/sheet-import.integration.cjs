@@ -34,6 +34,14 @@ function run() {
   assert.equal(preview.parts.length, 9);
   assert.ok(preview.blinkFrame);
   assert.deepEqual(preview.calibration, {}, 'solid rectangles have no identifiable arm or shoulder anchors');
+  const firstBlink = draft.blink, firstClosed = draft.images['head-closed'];
+  const bodyEdit = { ...rects, body: { ...rects.body, width: rects.body.width - 1 } };
+  previewSheet(draft, bodyEdit, true);
+  assert.strictEqual(draft.blink, firstBlink, 'body edits reuse the generated blink overlay');
+  assert.strictEqual(draft.images['head-closed'], firstClosed, 'body edits reuse the aligned closed head');
+  previewSheet(draft, bodyEdit, false);
+  assert.ok(draft.blink);
+  assert.notStrictEqual(draft.blink, firstBlink, 'background changes reprocess both heads');
   const revision = draft.revision;
   assert.throws(() => previewSheet(draft, { ...rects, head: { ...rects.head, x: -1 } }, true), /裁剪框/);
   assert.equal(draft.revision, revision, 'an invalid edit preserves the last usable revision');
@@ -43,6 +51,8 @@ function run() {
   const identical = previewSheet(draft, { ...rects, 'head-closed': rects.head }, true);
   assert.ok(!identical.parts.includes('head-closed'));
   assert.equal(identical.blinkFrame, null);
+  const retry = previewSheet(draft, rects, true);
+  assert.ok(retry.blinkFrame, 'correcting a mismatched head recovers the blink overlay');
   const huge = Buffer.from(png);
   huge.writeUInt32BE(0x7fffffff, 16);
   assert.throws(() => decodeSheet(huge), /长图过大/);

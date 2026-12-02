@@ -2,6 +2,7 @@
 
 const { nativeImage } = require('electron');
 const layout = require('./sheet-layout');
+const removeLightBorder = require('./sheet-background');
 const { detectSheet } = require('./sheet-detection');
 const { inferCharacterAnchors } = require('./sheet-character-anchors');
 const { inspectEyePair, cropEyePair } = require('./image-import');
@@ -41,41 +42,6 @@ function decodeSheet(buffer) {
   const size = input.getSize();
   if (size.width < 32 || size.height < 48) throw new Error('图片过小，请选择能看清九个部件的长图。');
   return input;
-}
-
-// Only erase an edge-connected light background; enclosed white eyes, keys and clothing survive.
-function removeLightBorder(pixels, width, height) {
-  const at = (x, y) => (y * width + x) * 4;
-  const samples = [];
-  for (let i = 0; i < 40; i++) {
-    const x = Math.round(i * (width - 1) / 39), y = Math.round(i * (height - 1) / 39);
-    samples.push(at(x, 0), at(x, height - 1), at(0, y), at(width - 1, y));
-  }
-  if (samples.filter(i => pixels[i + 3] < 245).length > samples.length / 10) return null;
-  const channels = [0, 1, 2].map(c => samples.map(i => pixels[i + c]).sort((a, b) => a - b)[samples.length >> 1]);
-  if (Math.min(...channels) < 205 || Math.max(...channels) - Math.min(...channels) > 30) return null;
-  const similar = (bytes, i) => bytes[i + 3] >= 245 && Math.abs(bytes[i] - channels[0]) <= 16 &&
-    Math.abs(bytes[i + 1] - channels[1]) <= 16 && Math.abs(bytes[i + 2] - channels[2]) <= 16;
-  if (samples.filter(i => similar(pixels, i)).length < samples.length * .8) return null;
-  const result = Buffer.from(pixels);
-  const queue = new Uint32Array(width * height);
-  let next = 0, tail = 0;
-  function add(p) {
-    const i = p * 4;
-    if (!similar(result, i)) return;
-    result.writeUInt32LE(0, i);
-    queue[tail++] = p;
-  }
-  for (let x = 0; x < width; x++) { add(x); add((height - 1) * width + x); }
-  for (let y = 1; y < height - 1; y++) { add(y * width); add(y * width + width - 1); }
-  while (next < tail) {
-    const p = queue[next++], x = p % width;
-    if (x) add(p - 1);
-    if (x + 1 < width) add(p + 1);
-    if (p >= width) add(p - width);
-    if (p < width * (height - 1)) add(p + width);
-  }
-  return result;
 }
 
 function visibleBounds(bytes, width, height) {
@@ -160,13 +126,19 @@ function previewSheet(draft, rects, removeBackground) {
   }
   let blink = null;
   if (images['head-closed']) {
-    try {
-      const result = images.head && alignAndBlink(cache.head.value, cache['head-closed'].value);
-      if (result) {
-        images['head-closed'] = result.png;
-        blink = result.blink;
-      }
-    } catch { /* The other eight parts can be used without a matching closed head. */ }
+    // Other slots can be edited independently of the aligned heads, including after a failed match.
+    if (cache.head === draft.cache.head && cache['head-closed'] === draft.cache['head-closed']) {
+      blink = draft.blink;
+      if (blink) images['head-closed'] = draft.images['head-closed'];
+    } else if (images.head) {
+      try {
+        const result = alignAndBlink(cache.head.value, cache['head-closed'].value);
+        if (result) {
+          images['head-closed'] = result.png;
+          blink = result.blink;
+        }
+      } catch { /* The other eight parts can be used without a matching closed head. */ }
+    }
     if (!blink) {
       delete images['head-closed'];
       issues['head-closed'] = '双眼变化不足或头部未对齐。可调整两个头部的裁剪框，或先导入其余部件。';
