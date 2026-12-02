@@ -43,15 +43,38 @@ let feedbackTimer;
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 
-function selectTab(activeTab) {
+const shortcuts = [...document.querySelectorAll('.side-nav button')];
+
+function selectTab(activeTab, shortcut = shortcuts.find(button => button.dataset.tab === activeTab.id)) {
   for (const tab of tabs) {
     const selected = tab === activeTab;
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex = selected ? 0 : -1;
     get(tab.getAttribute('aria-controls')).hidden = !selected;
   }
-  activeTab.focus();
+  for (const button of shortcuts) {
+    if (button === shortcut) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  activeTab.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
   report('');
+}
+
+for (const button of shortcuts) {
+  button.addEventListener('click', () => {
+    selectTab(get(button.dataset.tab), button);
+    if (button.dataset.target === 'sheet-group') {
+      sheetMode.checked = true;
+      updateImportMode();
+    }
+    if (button.dataset.target) {
+      const group = get(button.dataset.target);
+      group.tabIndex = -1;
+      group.focus({ preventScroll: true });
+      group.scrollIntoView({ block: 'start' });
+    }
+  });
 }
 
 tabs.forEach((tab, index) => {
@@ -345,6 +368,7 @@ function update(state) {
     select.replaceChildren(...state.outfits.map(item => new Option(item.name, item.id)));
   }
   select.value = state.outfitId;
+  get('preview-outfit').textContent = select.selectedOptions[0]?.textContent || '';
   updateScale(state);
   updateCharacterScale(state);
   updateClickThrough(state);
