@@ -1,6 +1,14 @@
 'use strict';
 
 const sleeveCapEnd = 20;
+const butterflySleeveCapEnd = 12;
+const butterflySleeveBounds = {
+  // Opaque fabric extents of each strip in scene pixels, including edge filtering.
+  // The grip's first three strips also contain the registered typing sleeve cap.
+  'keyboard-hand': [[4, 39], [5, 38], [6, 39], [10, 40], [12, 45], [14, 52], [17, 54]],
+  'keyboard-right-hand': [[1, 36], [0, 30], [0, 29], [0, 30], [0, 40], [1, 51], [8, 58]],
+  'mouse-hand': [[72, 123], [70, 120], [65, 117], [55, 110], [37, 102], [27, 91], [19, 79]]
+};
 
 // An affine map in shoulder-local coordinates. Stretch along a bone as it reaches
 // across the desk, but keep the width of the painted sleeve perpendicular to it.
@@ -20,6 +28,8 @@ function sleeveBone(sx, sy, ex, ey, tx, ty, endX, endY) {
 function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capImage) {
   const width = container.offsetWidth, height = container.offsetHeight;
 
+  const fullWidth = [0, width];
+
   function piece(name, useCap = false) {
     const element = document.createElement('div');
     element.className = 'arm-section ' + name;
@@ -36,16 +46,17 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
 
   // Each half of a joint band is a textured quad made of two triangles. The
   // upper and lower edges follow their respective bones, meeting at shared vertices.
-  function band(top, bottom) {
-    const useCap = top < 40;
+  function band(index, bottom) {
+    const useCap = rows[index] < 40;
     const halves = Array.from({ length: 2 }, () => [piece('joint-face', useCap), piece('joint-face', useCap)]);
-    let lastSplit;
-    return (topMap, bottomMap, split) => {
+    let lastSplit, lastBounds;
+    return (topMap, bottomMap, split, bounds) => {
+      const top = rows[index];
       const y0 = top - pivotY, y1 = bottom - pivotY;
       for (let i = 0; i < halves.length; i++) {
-        const l = i === 0 ? 0 : split, r = i === 0 ? split : width;
+        const l = i === 0 ? bounds[0] : split, r = i === 0 ? split : bounds[1];
         const [upper, lower] = halves[i];
-        if (lastSplit !== split) {
+        if (lastSplit !== split || lastBounds !== bounds) {
           // A subpixel overlap covers antialiasing at the shared clip edges.
           upper.style.clipPath = `polygon(${l - .7}px ${top - .5}px,${r + .5}px ${top - .5}px,${r + .5}px ${bottom + 1}px)`;
           lower.style.clipPath = `polygon(${l - .5}px ${top - 1}px,${r + .7}px ${bottom + .5}px,${l - .5}px ${bottom + .5}px)`;
@@ -54,6 +65,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
         face(lower, bottomMap, l - pivotX);
       }
       lastSplit = split;
+      lastBounds = bounds;
 
       function face(element, edge, x) {
         const ax = topMap[0] * x + topMap[2] * y0 + topMap[4];
@@ -64,7 +76,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
         const e = ax - edge[0] * x - c * y0, f = ay - edge[1] * x - d * y0;
         // The entire shoulder edge breathes with the torso.
         // Taper that displacement in texture space to zero at the cuff.
-        const span = cuffY - sleeveCapEnd;
+        const span = cuffY - rows[0];
         const dy = `calc(${d} - var(--breath-y) / ${span}px)`;
         const fy = `calc(${f} + ${(cuffY - pivotY) / span} * var(--breath-y) / 1px)`;
         element.style.transform = `matrix(${edge[0]},${edge[1]},${c},${dy},${e},${fy})`;
@@ -74,8 +86,9 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
 
   // Signed area is linear along either edge of a band. Checking both ends
   // prevents a wide sleeve from folding inside out at an acute elbow or wrist.
-  function fits(top, bottom, y0, y1) {
-    for (const x of [-pivotX, width - pivotX]) {
+  function fits(top, bottom, y0, y1, bounds) {
+    for (const edge of bounds) {
+      const x = edge - pivotX;
       const vx = (bottom[0] - top[0]) * x + bottom[2] * y1 - top[2] * y0 + bottom[4] - top[4];
       const vy = (bottom[1] - top[1]) * x + bottom[3] * y1 - top[3] * y0 + bottom[5] - top[5];
       const margin = .08 * (y1 - y0);
@@ -92,10 +105,14 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
   // cross-sections let the fabric turn gradually toward the elbow and cuff.
   const rows = [sleeveCapEnd, 27, 35, elbowY, 57, 69, 80, cuffY];
   const cap = piece('upper-arm', true);
-  cap.style.clipPath = `inset(0 0 ${height - sleeveCapEnd - .5}px)`;
-  const strips = rows.slice(1).map((bottom, i) => band(rows[i], bottom));
-  const start = rows[0] - pivotY;
-  return (rig, jointX, jointY, wristX, wristY, palm, mount) => {
+  const strips = rows.slice(1).map((bottom, i) => band(i, bottom));
+  return (rig, jointX, jointY, wristX, wristY, palm, mount, sleevePart) => {
+    const bounds = butterflySleeveBounds[sleevePart];
+    // Butterfly's shoulder seam ends closer to the pivot than the template seam.
+    // Let the upper arm turn from there when the wrist comes up near the shoulder.
+    rows[0] = bounds ? butterflySleeveCapEnd : sleeveCapEnd;
+    cap.style.clipPath = `inset(0 0 ${height - rows[0] - .5}px)`;
+    const start = rows[0] - pivotY;
     const ex = rig.elbowX - pivotX, ey = elbowY - pivotY, wx = rig.wristX - pivotX;
     const upper = sleeveBone(0, 0, ex, ey, 0, 0, jointX, jointY);
     const lower = sleeveBone(ex, ey, wx, wy, jointX, jointY, wristX, wristY);
@@ -119,7 +136,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
       bent.push(edge(m, y));
     }
     function valid(maps) {
-      return strips.every((_, i) => fits(maps[i], maps[i + 1], rows[i] - pivotY, rows[i + 1] - pivotY));
+      return strips.every((_, i) => fits(maps[i], maps[i + 1], rows[i] - pivotY, rows[i + 1] - pivotY, bounds?.[i] || fullWidth));
     }
     let maps = bent;
     if (!valid(maps)) {
@@ -136,7 +153,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
     for (let i = 0; i < strips.length; i++) {
       const alongForearm = Math.max(0, (rows[i] - elbowY) / (cuffY - elbowY));
       const split = rig.elbowX + (rig.wristX - rig.elbowX) * alongForearm;
-      strips[i](maps[i], maps[i + 1], split);
+      strips[i](maps[i], maps[i + 1], split, bounds?.[i] || fullWidth);
     }
   };
 }
