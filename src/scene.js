@@ -81,6 +81,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   const [centerX, centerY] = getComputedStyle(scene.querySelector('.avatar-core'))
     .transformOrigin.split(' ').map(parseFloat);
 
+  const identityMount = [1, 0, 0, 1, 0, 0];
   function armAt(selector, bendSide, painted, imported, capImage) {
     const element = scene.querySelector(selector);
     const sleeve = element.querySelector('.sleeve');
@@ -89,9 +90,9 @@ function createScene(container, previewMaxScale, imageUrl) {
     const [pivotX, pivotY] = style.transformOrigin.split(' ').map(parseFloat);
     element.style.transformOrigin = `${centerX - element.offsetLeft}px ${centerY - element.offsetTop}px`;
     const cuffY = parseFloat(style.getPropertyValue('--cut'));
-    const drawSleeve = createSleeveMesh(sleeve, wrist.firstElementChild, pivotX, pivotY, 46, cuffY, bendSide > 0, capImage);
+    const drawSleeve = createSleeveMesh(sleeve, wrist.firstElementChild, pivotX, pivotY, 46, cuffY, capImage);
     return {
-      element, drawSleeve, wrist, pivotX, pivotY, bendSide, painted, imported,
+      element, drawSleeve, wrist, pivotX, pivotY, bendSide, painted, imported, mount: identityMount,
       image: wrist.firstElementChild,
       sleeveHeight: cuffY - pivotY, width: element.offsetWidth,
       shoulderX: element.offsetLeft + pivotX,
@@ -115,9 +116,15 @@ function createScene(container, previewMaxScale, imageUrl) {
     return { x: point.x - offset.x, y: point.y - offset.y };
   }
 
-  const homePoint = id => ({ ...keyPoint(keys.get(id)), contact: 0 });
-  const leftRest = homePoint(9);   // F, under the character's left index finger.
-  const rightRest = homePoint(13); // J, under the right index finger.
+  // The reversed keyboard puts F and J together on the far side of the desk.
+  // Relax each hand over its own shoulder's side of the keyboard between presses.
+  function restPoint(side) {
+    return { x: keyboard.offsetLeft + keyboard.offsetWidth / 2 + side * 39,
+      y: keyPoint(keys.get(9)).y - 5, contact: 0 };
+  }
+  const typingMidpoint = () => (keyPoint(keys.get(9)).x + keyPoint(keys.get(13)).x) / 2;
+  let keySplit = typingMidpoint();
+  const leftRest = restPoint(1), rightRest = restPoint(-1);
   const leftHand = { ...armAt('.keyboard-arm', -1,
     { elbowX: 24, wristX: 38, tipX: 39, tipY: 123 },
     { elbowX: 23, wristX: 39, tipX: 45, tipY: 123 }), point: leftRest, rest: leftRest };
@@ -132,8 +139,6 @@ function createScene(container, previewMaxScale, imageUrl) {
   const mouseRest = { x: mouse.offsetLeft + mouse.offsetWidth / 2, y: mouse.offsetTop + mouse.offsetHeight * .81 };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-  const identityMount = [1, 0, 0, 1, 0, 0];
-  let mouseMount = identityMount;
   let lean = 0, leanTarget = 0, leanTime;
   const keyReachTime = 86;
   const keyHoldTime = 85;
@@ -187,13 +192,26 @@ function createScene(container, previewMaxScale, imageUrl) {
     scene.style.setProperty('--charm-angle', `${Math.max(-16, Math.min(16, charmAngle))}deg`);
   }
 
-  function handTarget(arm, x, y, contact) {
+  // Let the seated figure lean into a distant device before its sleeve overextends.
+  // All distances use the rig's local units, including for enlarged characters.
+  function reachSupport(arm, x, y, contact) {
+    if (!contact) return origin;
+    const scale = Math.max(1, figureScale);
+    const dx = centerX + (x - centerX) / scale - arm.shoulderX;
+    const dy = centerY + (y - centerY) / scale - arm.shoulderY;
+    const length = Math.hypot(dx, dy);
+    const excess = length > 117 ? 1 - 117 / length : 0;
+    return { x: dx * excess * contact, y: dy * excess * contact };
+  }
+
+  function handTarget(arm, x, y, contact, support) {
     const rig = arm.image.classList.contains('custom') ? arm.imported : arm.painted;
     const reachX = rig.tipX - arm.pivotX, reachY = rig.tipY - arm.pivotY;
     // Undo enlargement at contact so the finger still lands on the unscaled device.
     const correction = Math.max(0, 1 - 1 / figureScale) * contact;
     // Solve the fingertip in the tilted torso's coordinate system.
-    const rx = (x - centerX) * (1 - correction), ry = (y - centerY) * (1 - correction);
+    const rx = (x - centerX) * (1 - correction) - support.x * contact;
+    const ry = (y - centerY) * (1 - correction) - support.y * contact;
     const cos = Math.cos(lean), sin = Math.sin(lean);
     const targetX = centerX + cos * rx + sin * ry - arm.shoulderX;
     const targetY = centerY - sin * rx + cos * ry - arm.shoulderY;
@@ -206,7 +224,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   function placeArm(arm, target, heading = target.heading) {
     const { rig, reachX, reachY, targetX, targetY } = target;
     const last = arm.lastPose;
-    const mount = arm === mouseHand ? mouseMount : identityMount;
+    const mount = arm.mount;
     if (last && last.mount === mount && last.rig === rig && last.x === targetX && last.y === targetY && last.heading === heading) return;
     arm.lastPose = { rig, mount, x: targetX, y: targetY, heading };
     const { pivotX, sleeveHeight } = arm;
@@ -218,15 +236,15 @@ function createScene(container, previewMaxScale, imageUrl) {
     // A very close key leaves little room for wrist rotation. Keep the cuff
     // below the shoulder seam at both ends before fitting the intervening fabric.
     function clearsCap(m) {
-      const seamY = rightSleeveCapEnd - arm.pivotY;
+      const seamY = sleeveCapEnd - arm.pivotY;
       return [-pivotX, arm.width - pivotX].every(x => {
         const dx = m[0] * x + m[2] * sleeveHeight + m[4] - (mount[0] * x + mount[2] * seamY + mount[4]);
-        const dy = m[1] * x + m[3] * sleeveHeight + m[5] - seamY;
+        const dy = m[1] * x + m[3] * sleeveHeight + m[5] - (mount[3] * seamY + mount[5]);
         return mount[0] * dy > 7 && m[0] * dy - m[1] * dx > 7;
       });
     }
     let palm = wristMatrix(desired);
-    if (arm.bendSide > 0 && !clearsCap(palm)) {
+    if (!clearsCap(palm)) {
       let lo = 0, hi = 1;
       for (let i = 0; i < 8; i++) {
         const mid = (lo + hi) / 2;
@@ -261,11 +279,24 @@ function createScene(container, previewMaxScale, imageUrl) {
     // across a full-size desk. Blend the pivot as each finger lifts or settles.
     const smallerBy = Math.max(0, 1 - figureScale);
     const left = leftHand.point, right = rightHand.point;
+    // Both right-hand poses travel along one fingertip path.
+    const x = (right.x + keyOffset.x) * (1 - p) + gripX * p;
+    const y = (right.y + keyOffset.y) * (1 - p) + gripY * p - Math.sin(Math.PI * p) * 16;
+    const contact = right.contact * (1 - p) + p;
+    const leftX = left.x + keyOffset.x, leftY = left.y + keyOffset.y;
+    const leftSupport = reachSupport(leftHand, leftX, leftY, left.contact);
+    const rightSupport = reachSupport(rightHand, x, y, contact);
+    const contacts = Math.max(1, left.contact + contact);
+    const support = {
+      x: Math.max(-26, Math.min(26, (leftSupport.x + rightSupport.x) / contacts)),
+      y: Math.max(-12, Math.min(14, (leftSupport.y + rightSupport.y) / contacts))
+    };
     const weight = (1 - p) / Math.max(1, left.contact + right.contact);
     for (const [axis, center, grip] of [['x', centerX, gripX], ['y', centerY, gripY]]) {
       const onKeys = (left[axis] + keyOffset[axis] - center) * left.contact +
         (right[axis] + keyOffset[axis] - center) * right.contact;
-      scene.style.setProperty('--follow-' + axis, `${smallerBy * (onKeys * weight + (grip - center) * p)}px`);
+      const follow = smallerBy * (onKeys * weight + (grip - center) * p) + figureScale * support[axis];
+      scene.style.setProperty('--follow-' + axis, `${follow}px`);
     }
     if (!reducedMotion.matches) {
       const keyWeight = Math.max(1, left.contact + right.contact);
@@ -280,14 +311,9 @@ function createScene(container, previewMaxScale, imageUrl) {
         requestPoseFrame();
       }
     }
-    placeArm(leftHand, handTarget(leftHand, left.x + keyOffset.x, left.y + keyOffset.y, left.contact));
-
-    // Both right-hand poses share one shoulder and travel along one wrist path.
-    const x = (right.x + keyOffset.x) * (1 - p) + gripX * p;
-    const y = (right.y + keyOffset.y) * (1 - p) + gripY * p - Math.sin(Math.PI * p) * 16;
-    const contact = right.contact * (1 - p) + p;
-    const typing = handTarget(rightHand, x, y, contact);
-    const gripping = handTarget(mouseHand, x, y, contact);
+    placeArm(leftHand, handTarget(leftHand, leftX, leftY, left.contact, support));
+    const typing = handTarget(rightHand, x, y, contact, support);
+    const gripping = handTarget(mouseHand, x, y, contact, support);
     const heading = typing.heading + (gripping.heading - typing.heading) * p;
     const mix = Math.max(0, Math.min(1, (p - .4) / .25));
     for (const [arm, target, opacity] of [[rightHand, typing, 1 - mix], [mouseHand, gripping, mix]]) {
@@ -382,8 +408,9 @@ function createScene(container, previewMaxScale, imageUrl) {
     keyboardLayout = layout;
     keyboard.dataset.placementPart = 'keyboard-' + layout;
     scene.classList.toggle('keyboard-tkl', layout === 'tkl');
-    leftHand.rest = homePoint(9);
-    rightHand.rest = homePoint(13);
+    keySplit = typingMidpoint();
+    leftHand.rest = restPoint(1);
+    rightHand.rest = restPoint(-1);
     for (const hand of typingHands) moveTypingHand(hand, hand.rest, 125);
     poseHands();
   }
@@ -399,7 +426,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       const targetX = point.x + offsetFor('keyboard-' + keyboardLayout).x;
       lookAt(key ? Math.max(-.72, Math.min(.72, (targetX - centerX) / 148)) : 0, .72);
     }
-    activeHand = !key || mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
+    activeHand = !key || mouseEngaged || point.x >= keySplit ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
     moveTypingHand(hand, { ...point, contact: 1 }, keyReachTime);
@@ -599,7 +626,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       const offset = offsetFor(hand.element.dataset.placementPart);
       const tipX = headFrame.offsetLeft + headFrame.offsetWidth / 2 + side * 15 - hand.shoulderX - offset.x;
       const tipY = headFrame.offsetTop + eyeY - 19 - hand.shoulderY - offset.y;
-      const upper = sleeveBone(0, 0, ex, ey, 0, 0, elbowX, elbowY);
+      const upper = sleeveBone(0, 0, ex, ey, hand.mount[4], hand.mount[5], elbowX, elbowY);
       const lower = sleeveBone(ex, ey, rig.tipX - hand.pivotX, rig.tipY - hand.pivotY,
         elbowX, elbowY, tipX, tipY);
       hand.element.querySelector('.folded-upper').style.transform = `matrix(${upper})`;
@@ -657,8 +684,12 @@ function createScene(container, previewMaxScale, imageUrl) {
       // Register the typing sleeve artwork over the mouse sleeve near the shoulder.
       // Both bundled outfits then retain one shoulder silhouette through a handoff.
       const sharedCap = !state.custom.includes('mouse-hand') && !state.custom.includes('keyboard-right-hand');
-      mouseMount = sharedCap ? (butterfly ? [.63, 0, -.17, 1, 4.3, 0] : [.84, 0, .34, 1, -.75, 0]) : identityMount;
-      const [a, , c, , e] = mouseMount;
+      // Seat the red-bow sleeve over its painted shoulder opening. Imported parts
+      // use the shoulder registration from their own calibrated template.
+      leftHand.mount = butterfly && !state.custom.includes('keyboard-hand') && !state.custom.includes('body')
+        ? [1, 0, 0, 1, -6, -4] : identityMount;
+      mouseHand.mount = sharedCap ? (butterfly ? [.63, 0, -.17, 1, 4.3, 0] : [.84, 0, .34, 1, -.75, 0]) : identityMount;
+      const [a, , c, , e] = mouseHand.mount;
       mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
       scene.classList.toggle('shared-right-sleeve', sharedCap);
       scene.classList.toggle('butterfly-armhole', butterfly && sharedCap && !state.custom.includes('body'));
