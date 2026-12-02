@@ -31,40 +31,57 @@
   <script defer src="settings.js"></script>
 </head>
 <body>
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-pet" viewBox="0 0 24 24"><path d="M6 11 4 4l6 3a9 9 0 0 1 4 0l6-3-2 7a7 7 0 1 1-12 0Z"/><path d="M9 13h.1m5.8 0h.1m-4 3q1 1 2 0"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></symbol>
+      <symbol id="i-shirt" viewBox="0 0 24 24"><path d="m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3q-4 4-8 0Z"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 10h1m3 0h1m3 0h1m3 0h.1M7 14h10"/></symbol>
+      <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 3v7M6 11h12"/></symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H5v16h5m-1-8h11m-4-4 4 4-4 4"/></symbol>
+      <symbol id="i-display" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4Z"/></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v9M7 5a8 8 0 1 0 10 0"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8Z"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.3"/></symbol>
+    </defs>
+  </svg>
+  <aside class="sidebar">
+    <div class="brand"><img src="../assets/icon.png" width="38" height="38" alt=""><strong>花影桌宠</strong></div>
+    <nav class="side-nav" aria-label="桌宠导航">
+        <button type="button" data-tab="desktop-tab" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>设置</button>
+        <button type="button" data-tab="appearance-tab" data-target="outfit-group"><svg class="icon" aria-hidden="true"><use href="#i-shirt"></use></svg>角色造型</button>
+        <button type="button" data-tab="appearance-tab" data-target="sheet-group"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>长图导入</button>
+        <button type="button" data-tab="appearance-tab" data-target="device-group"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"></use></svg>键鼠素材</button>
+        <button type="button" data-tab="input-tab"><svg class="icon" aria-hidden="true"><use href="#i-mouse"></use></svg>输入联动</button>
+    </nav>
+    <button id="quit" type="button" class="quiet"><svg class="icon" aria-hidden="true"><use href="#i-exit"></use></svg>退出应用</button>
+  </aside>
   <main>
     <header class="masthead">
-      <div class="brand">
-        <img src="../assets/icon.png" alt="" width="42" height="42">
-        <h1>花影桌宠</h1>
-      </div>
-      <div class="masthead-actions">
-        <button id="show-pet" type="button" class="primary">显示桌宠</button>
-        <button id="quit" type="button" class="outlined">退出应用</button>
-      </div>
+      <h1>设置</h1>
+      <p>调整桌宠的显示、外观和键鼠联动</p>
     </header>
-
     <div class="layout">
-      <figure class="monitor" aria-labelledby="preview-label">
-        <figcaption id="preview-label">实时预览</figcaption>
-        <div class="preview-stage"><div id="preview"></div></div>
-        <div id="preview-actions" role="group" aria-label="试播桌宠动作">
-          <button type="button" class="outlined" data-action="typing" disabled>打字</button>
-          <button type="button" class="outlined" data-action="mouse" disabled>握鼠标</button>
-          <button type="button" class="outlined" data-action="blink" disabled>眨眼</button>
-          <button type="button" class="outlined" data-action="cover" disabled>捂眼</button>
-        </div>
-      </figure>
-
       <div class="configuration">
         <div class="tabs" role="tablist" aria-label="设置分类">
-          <button id="desktop-tab" type="button" role="tab" aria-selected="true" aria-controls="desktop-panel">桌面</button>
-          <button id="appearance-tab" type="button" role="tab" aria-selected="false" aria-controls="appearance-panel" tabindex="-1">外观</button>
-          <button id="input-tab" type="button" role="tab" aria-selected="false" aria-controls="input-panel" tabindex="-1">输入联动</button>
+          <button id="desktop-tab" type="button" role="tab" aria-selected="true" aria-controls="desktop-panel"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>通用</button>
+          <button id="appearance-tab" type="button" role="tab" aria-selected="false" aria-controls="appearance-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-shirt"></use></svg>外观</button>
+          <button id="input-tab" type="button" role="tab" aria-selected="false" aria-controls="input-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-mouse"></use></svg>输入联动</button>
         </div>
 
         <section class="settings-panel" id="desktop-panel" role="tabpanel" aria-labelledby="desktop-tab" tabindex="0">
           <div class="settings-group">
-            <h2>大小</h2>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-power"></use></svg>应用设置</h2>
+            <label class="toggle-row" for="launch-at-login">
+              <span><span id="launch-at-login-label">开机自启动</span><span class="detail" id="launch-at-login-detail">登录系统后自动启动桌宠。</span></span>
+              <input type="checkbox" id="launch-at-login" class="switch" role="switch" aria-labelledby="launch-at-login-label" aria-describedby="launch-at-login-detail" disabled>
+            </label>
+          </div>
+          <div class="settings-group">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-display"></use></svg>显示设置</h2>
             <div class="scale-row">
               <label for="scale">桌宠大小</label>
               <output for="scale" aria-hidden="true">100%</output>
@@ -79,11 +96,7 @@
             </div>
           </div>
           <div class="settings-group">
-            <h2>桌面行为</h2>
-            <label class="toggle-row" for="launch-at-login">
-              <span><span id="launch-at-login-label">开机自启动</span><span class="detail" id="launch-at-login-detail">登录系统后自动启动桌宠。</span></span>
-              <input type="checkbox" id="launch-at-login" class="switch" role="switch" aria-labelledby="launch-at-login-label" aria-describedby="launch-at-login-detail" disabled>
-            </label>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>桌面行为</h2>
             <label class="toggle-row" for="hide-on-fullscreen">
               <span>全屏时自动收起<span class="detail">同一显示器上的应用进入全屏时隐藏桌宠，退出全屏后恢复。</span></span>
               <input type="checkbox" id="hide-on-fullscreen" class="switch" role="switch" disabled>
@@ -97,13 +110,10 @@
               <input type="checkbox" id="click-through" class="switch" role="switch" aria-labelledby="click-through-label" aria-describedby="click-through-detail" disabled>
             </label>
           </div>
-          <div class="panel-actions">
-            <button id="reset-position" type="button" class="outlined">重置桌宠位置</button>
-          </div>
         </section>
 
         <section class="settings-panel" id="appearance-panel" role="tabpanel" aria-labelledby="appearance-tab" tabindex="0" hidden>
-          <div class="settings-group">
+          <div class="settings-group" id="outfit-group">
             <h2>角色造型</h2>
             <div class="appearance-selector">
               <label for="outfit">当前造型</label>
@@ -121,7 +131,7 @@
             </div>
             <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
           </div>
-          <div class="settings-group">
+          <div class="settings-group" id="sheet-group">
             <h2>角色素材</h2>
             <div class="appearance-selector">
               <label for="character-preset">角色套装</label>
@@ -141,7 +151,7 @@
               </label>
             </fieldset>
             <div id="sheet-mode" class="import-sheet">
-              <p class="detail">从一张素材长图裁剪部件，预览后保存为新造型。</p>
+              <p class="detail">将长图模板和提示词一起交给生图工具。使用透明背景或纯白底，部件之间留出空隙。</p>
               <div class="import-sheet-actions">
                 <button id="sheet-import" type="button" class="primary" disabled>选择素材图</button>
                 <button id="sheet-export-template" type="button" class="outlined" disabled>导出长图模板</button>
@@ -153,7 +163,7 @@
               <ul class="parts" id="character-parts"></ul>
             </div>
           </div>
-          <div class="settings-group">
+          <div class="settings-group" id="device-group">
             <h2>键鼠素材</h2>
             <div class="appearance-selector">
               <label for="keyboard-layout">键盘布局</label>
@@ -176,22 +186,48 @@
         </section>
 
         <section class="settings-panel" id="input-panel" role="tabpanel" aria-labelledby="input-tab" tabindex="0" hidden>
-          <div class="connection-title">
-            <h2>联动状态</h2>
-            <span id="status" role="status">正在读取…</span>
+          <div class="settings-group">
+            <div class="connection-title">
+              <h2>联动状态</h2>
+              <span id="status" role="status">正在读取…</span>
+            </div>
+            <p class="detail" id="input-detail">物理键位和鼠标动作仅用于本地动画。</p>
+            <div class="panel-actions">
+              <button id="toggle" type="button" class="primary" disabled>开启输入联动</button>
+              <button id="open-permission" type="button" class="outlined" hidden>打开系统设置</button>
+              <button id="check-permission" type="button" class="outlined" hidden>重新检测</button>
+            </div>
+            <label class="toggle-row" for="privacy-input">
+              <span>隐私输入<span class="detail">开启后，识别到密码输入会隐藏键位，桌宠捂眼。为保护用户隐私，未开启时也会隐藏键位</span></span>
+              <input type="checkbox" id="privacy-input" class="switch" role="switch" disabled>
+            </label>
           </div>
-          <p class="detail" id="input-detail">物理键位和鼠标动作仅用于本地动画。</p>
-          <div class="panel-actions">
-            <button id="toggle" type="button" class="primary" disabled>开启输入联动</button>
-            <button id="open-permission" type="button" class="outlined" hidden>打开系统设置</button>
-            <button id="check-permission" type="button" class="outlined" hidden>重新检测</button>
-          </div>
-          <label class="toggle-row" for="privacy-input">
-            <span>隐私输入<span class="detail">开启后，识别到密码输入会隐藏键位，桌宠捂眼。为保护用户隐私，未开启时也会隐藏键位</span></span>
-            <input type="checkbox" id="privacy-input" class="switch" role="switch" disabled>
-          </label>
         </section>
       </div>
+      <aside class="companion" aria-label="角色预览与操作">
+        <figure class="monitor">
+          <figcaption><svg class="icon" aria-hidden="true"><use href="#i-display"></use></svg>角色预览 <span id="preview-outfit"></span></figcaption>
+          <div class="preview-backdrop"><div id="preview"></div></div>
+          <div id="preview-actions" role="group" aria-label="试播桌宠动作">
+            <svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg>
+            <button type="button" class="quiet" data-action="typing" disabled>打字</button>
+            <button type="button" class="quiet" data-action="mouse" disabled>握鼠标</button>
+            <button type="button" class="quiet" data-action="blink" disabled>眨眼</button>
+            <button type="button" class="quiet" data-action="cover" disabled>捂眼</button>
+          </div>
+        </figure>
+        <section class="quick-card">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-spark"></use></svg>快捷操作</h2>
+          <div class="quick-actions">
+            <button id="show-pet" type="button" class="outlined"><svg class="icon" aria-hidden="true"><use href="#i-pet"></use></svg>显示桌宠</button>
+            <button id="reset-position" type="button" class="outlined"><svg class="icon" aria-hidden="true"><use href="#i-reset"></use></svg>重置位置</button>
+          </div>
+        </section>
+        <section class="tip-card">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>互动提示</h2>
+          <p>拖动角色可以移动桌宠。开启鼠标穿透后，可从系统托盘或菜单栏恢复拖动。</p>
+        </section>
+      </aside>
     </div>
     <p id="feedback" role="status"></p>
   </main>
@@ -271,6 +307,7 @@
   </dialog>
   <dialog id="sheet-dialog" aria-labelledby="sheet-title">
     <h2 id="sheet-title">裁剪长图</h2>
+    <p id="sheet-guidance" role="status" hidden></p>
     <section id="sheet-crop-step">
       <p class="detail" id="sheet-file"></p>
       <div class="sheet-crop-layout">
@@ -293,7 +330,7 @@
             <label>高 <input id="sheet-height" type="number" step="1"></label>
           </fieldset>
           <button id="sheet-reset" type="button" class="quiet">重置当前选框</button>
-          <label class="sheet-background-option"><input id="sheet-remove-background" type="checkbox" checked> 去除与边缘相连的浅色底</label>
+          <label class="sheet-background-option"><input id="sheet-remove-background" type="checkbox" checked> 清理背景和相邻部件</label>
         </div>
       </div>
     </section>

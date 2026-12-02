@@ -38,7 +38,6 @@ async function run() {
   const ui = script => settings.webContents.executeJavaScript(script, true);
   const click = id => ui(`document.getElementById(${JSON.stringify(id)}).click()`);
   await click('appearance-tab');
-  await until('Placement editor unavailable', () => ui('!document.getElementById("placement-open").disabled'));
   await until('Bundled blink artwork did not load', () => readPet('document.querySelector(".eye-blink").naturalWidth > 0'));
 
   // Keep both renders at the same point of the idle animation to measure actual image positions.
@@ -52,6 +51,7 @@ async function run() {
   assert.deepEqual(original.placements, {});
 
   async function lowerHead() {
+    await until('Placement editor unavailable', () => ui('!document.getElementById("placement-open").disabled'));
     await click('placement-open');
     await until('Editor did not open', () => ui('document.getElementById("placement-editor").open'));
     assert.equal(await ui('document.getElementById("placement-part").value'), 'head');

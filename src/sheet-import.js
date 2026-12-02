@@ -3,6 +3,7 @@
 const { nativeImage } = require('electron');
 const layout = require('./sheet-layout');
 const removeLightBorder = require('./sheet-background');
+const removeSmoothBackground = require('./sheet-smooth-background');
 const { detectSheet } = require('./sheet-detection');
 const { inferCharacterAnchors } = require('./sheet-character-anchors');
 const { inspectEyePair, cropEyePair } = require('./image-import');
@@ -58,15 +59,34 @@ function visibleBounds(bytes, width, height) {
   return right < left ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
+function hasClearPixels(bitmap) {
+  for (let i = 3; i < bitmap.length; i += 4) if (bitmap[i] < 32) return true;
+  return false;
+}
+
 function prepareSheet(buffer) {
   const source = decodeSheet(buffer);
   const size = source.getSize();
   const pixels = source.toBitmap();
-  const clean = removeLightBorder(pixels, size.width, size.height);
-  const { rects: detected, cleanCrop } = detectSheet(clean || pixels, size.width, size.height);
+  let clean = removeLightBorder(pixels, size.width, size.height);
+  let detection = detectSheet(clean || pixels, size.width, size.height);
+  let background = clean ? 'light' : 'original';
+  if (!clean && !hasClearPixels(pixels)) {
+    background = 'opaque';
+    const smooth = removeSmoothBackground(pixels, size.width, size.height);
+    if (smooth) {
+      const attempt = detectSheet(smooth, size.width, size.height);
+      if (attempt.outlinedParts.length === layout.slots.length) {
+        clean = smooth;
+        detection = attempt;
+        background = 'smooth';
+      }
+    }
+  }
+  const { rects: detected, cleanCrop, detectedParts } = detection;
   const rects = {};
   for (const { part } of layout.slots) rects[part] = layout.pixelRect(detected[part], size.width, size.height);
-  return { ...size, source, clean: clean ? nativeImage.createFromBitmap(clean, size) : source,
+  return { ...size, source, background, detectedParts, clean: clean ? nativeImage.createFromBitmap(clean, size) : source,
     sourcePng: source.toPNG(), cleanCrop, initialRects: rects, rects, revision: 0, cache: {}, images: {}, issues: {}, blink: null };
 }
 

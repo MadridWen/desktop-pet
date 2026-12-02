@@ -67,7 +67,9 @@ jobs:
           xfwm4 --compositor=on &
           wm=$!
           trap 'kill "$wm" 2>/dev/null || true' EXIT
-          for attempt in {1..30}; do
+          # Cold runners can take several seconds to start xfconf and claim the X11 root window.
+          for attempt in {1..200}; do
+            kill -0 "$wm" || exit 1
             if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; then break; fi
             sleep .1
           done

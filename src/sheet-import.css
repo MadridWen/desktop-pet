@@ -9,6 +9,7 @@
   border-radius: 14px;
 }
 #sheet-dialog::backdrop { background: var(--dialog-backdrop); }
+#sheet-guidance { margin: 8px 0; padding: 8px 12px; border-left: 3px solid #c3974c; background: #fff7e7; color: #664b20; }
 #sheet-file { margin: 4px 0 10px; overflow-wrap: anywhere; }
 .sheet-crop-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(185px, 2fr); gap: 16px; }
 .sheet-board-area {

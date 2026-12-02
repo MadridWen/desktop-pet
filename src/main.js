@@ -381,7 +381,7 @@ async function beginSheetImport() {
     draft.version = appearanceVersion;
     sheetDraft = draft;
     return { id: draft.id, filename: path.basename(file), width: draft.width, height: draft.height,
-      rects: draft.rects, removeBackground: true, ...summary };
+      rects: draft.rects, detectedParts: draft.detectedParts, background: draft.background, ...summary };
   } catch (error) {
     console.error('Could not open sheet:', error.message);
     return { error: error.code ? '长图读取失败，请重新选择文件。' : error.message };
@@ -402,6 +402,10 @@ function sheetImageResponse(url) {
   const [, id, part] = url.pathname.split('/');
   if (!sheetDraft || sheetDraft.id !== id || sheetDraft.version !== appearanceVersion) return appearanceImageResponse(null, null);
   if (part === 'source') return appearanceImageResponse(null, sheetDraft.sourcePng);
+  if (part === 'clean-source') {
+    sheetDraft.cleanPng ??= sheetDraft.clean.toPNG();
+    return appearanceImageResponse(null, sheetDraft.cleanPng);
+  }
   if (url.searchParams.get('r') !== String(sheetDraft.revision)) return appearanceImageResponse(null, null);
   if (part === 'head-blink') return appearanceImageResponse(part, sheetDraft.blink?.png);
   const png = Object.hasOwn(sheetDraft.images, part) ? sheetDraft.images[part] : null;
@@ -869,13 +873,12 @@ function showSettings() {
   }
   settings = new BrowserWindow({
     ...commonOptions(),
-    width: 980,
-    height: 740,
+    width: 1180,
+    height: 780,
     minWidth: 580,
     minHeight: 580,
-    maximizable: false,
     autoHideMenuBar: true,
-    backgroundColor: '#f8f5f0'
+    backgroundColor: '#f8f7fc'
   });
   const window = settings;
   lockNavigation(window);

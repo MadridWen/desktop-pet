@@ -87,7 +87,7 @@ function findComponents(mask, w, h) {
 }
 
 function detectSheet(bitmap, width, height) {
-  const result = { rects: layout.defaultRects(), cleanCrop: () => null };
+  const result = { rects: layout.defaultRects(), detectedParts: [], outlinedParts: [], cleanCrop: () => null };
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 32 || height < 48 ||
       !bitmap || bitmap.length !== width * height * 4) return result;
   const bg = background(bitmap, width, height);
@@ -132,10 +132,14 @@ function detectSheet(bitmap, width, height) {
       }
       const cell = { x: left, y: top, w: right - left, h: bottom - top };
       if (ink < Math.max(8, cell.w * cell.h * .012) || y1 - y0 < cell.h * .15) continue;
-      const primary = components.find(p => p.count >= ink * .96 &&
+      const dominant = components.find(p => p.count >= ink * .65 &&
         p.x + p.w / 2 > left && p.x + p.w / 2 < right && p.y + p.h / 2 > top && p.y + p.h / 2 < bottom &&
         p.x >= left - cell.w * .06 && p.x + p.w <= right + cell.w * .06 &&
         p.y >= top - cell.h * .06 && p.y + p.h <= bottom + cell.h * .06);
+      const primary = dominant?.count >= ink * .96 ? dominant : null;
+      if (dominant && dominant.w >= cell.w * .15 && dominant.h >= cell.h * .18) {
+        result.outlinedParts.push(slot.part);
+      }
       if (primary) {
         x0 = primary.x; x1 = x0 + primary.w; y0 = primary.y; y1 = y0 + primary.h;
         // Detached ornaments close to the main silhouette still belong to the same slot.
@@ -165,6 +169,7 @@ function detectSheet(bitmap, width, height) {
     }
   }
   for (const [part, { cell, rect, ratio, shared }] of Object.entries(detected)) {
+    result.detectedParts.push(part);
     const area = fit(rect, cell, ratio, shared);
     result.rects[part] = { x: area.x / w, y: area.y / h, width: area.w / w, height: area.h / h };
   }

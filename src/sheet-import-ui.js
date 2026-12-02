@@ -41,7 +41,13 @@ function bindSheetCrops(dialog, sheet, events) {
     handles.set(edge, button);
   }
   stage.style.setProperty('--sheet-ratio', sheet.width / sheet.height);
-  source.src = 'pet-image://sheet/' + sheet.id + '/source';
+  function showSource() {
+    const cleaned = field('remove-background').checked && ['light', 'smooth'].includes(sheet.background);
+    field('next').disabled = true;
+    source.src = 'pet-image://sheet/' + sheet.id + (cleaned ? '/clean-source' : '/source');
+  }
+  field('remove-background').addEventListener('change', showSource, events);
+  showSource();
 
   function draw() {
     for (const [part, button] of buttons) {
@@ -150,6 +156,21 @@ async function reviewPetSheet(api, current) {
   const devices = field('devices'), name = field('name');
   const apply = field('apply'), back = field('back'), next = field('next');
   const removeBackground = field('remove-background');
+  function showGuidance() {
+    const messages = [];
+    if (sheet.background === 'opaque') {
+      messages.push('背景仍然不透明，组装时会出现矩形色块。请先去底并导出透明 PNG，或用长图模板重新生成纯白底素材。');
+    } else if (sheet.background === 'smooth' && removeBackground.checked) {
+      messages.push('已尝试去除平滑背景。请检查发丝、袖口和指尖是否完整，可取消「清理背景和相邻部件」查看原图。');
+    } else if (['light', 'smooth'].includes(sheet.background) && !removeBackground.checked) {
+      messages.push('当前使用原图，背景将随部件一起导入。');
+    }
+    const missing = petSheetLayout.slots.filter(slot => !sheet.detectedParts.includes(slot.part));
+    if (missing.length === petSheetLayout.slots.length) messages.push('未识别到部件分界，九个裁框的初始位置取自模板，请逐框检查。');
+    else if (missing.length) messages.push('以下裁框的初始位置取自模板，请检查：' + missing.map(slot => slot.label).join('、') + '。');
+    field('guidance').textContent = messages.join(' ');
+    field('guidance').hidden = !messages.length;
+  }
   const controller = new AbortController();
   const events = { signal: controller.signal };
   const deviceParts = ['keyboard-full', 'keyboard-tkl', 'mouse'];
@@ -282,6 +303,8 @@ async function reviewPetSheet(api, current) {
     }
     field('file').textContent = (sheet.filename ? sheet.filename + ' · ' : '') + sheet.width + ' × ' + sheet.height;
     removeBackground.checked = true;
+    showGuidance();
+    removeBackground.addEventListener('change', showGuidance, events);
     field('crop-step').inert = false;
     devices.checked = false;
     field('cancel').disabled = back.disabled = false;
@@ -291,6 +314,14 @@ async function reviewPetSheet(api, current) {
     const done = new Promise(resolve => dialog.addEventListener('close', resolve, { ...events, once: true }));
     field('cancel').addEventListener('click', () => dialog.close(), events);
     dialog.addEventListener('cancel', event => { if (committing) event.preventDefault(); }, events);
+    const source = field('source');
+    source.addEventListener('load', () => {
+      if (!field('crop-step').inert) next.disabled = false;
+    }, events);
+    source.addEventListener('error', () => {
+      next.disabled = true;
+      status.textContent = '无法显示长图，请取消并重新选择图片。';
+    }, events);
     rectangles = bindSheetCrops(dialog, sheet, events);
     lastRequest = JSON.stringify([rectangles, true]);
     next.addEventListener('click', showPreview, events);
@@ -309,8 +340,6 @@ async function reviewPetSheet(api, current) {
       showStep(true);
       field('part').focus();
     }, events);
-    field('source').decode().then(() => { if (!controller.signal.aborted) next.disabled = false; })
-      .catch(() => { if (!controller.signal.aborted) status.textContent = '无法显示长图，请取消并重新选择图片。'; });
     await done;
     return { saved };
   } finally {
