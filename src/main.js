@@ -848,13 +848,13 @@ function showSettings() {
   }
   settings = new BrowserWindow({
     ...commonOptions(),
-    width: 880,
-    height: 700,
+    width: 980,
+    height: 740,
     minWidth: 580,
     minHeight: 580,
     maximizable: false,
     autoHideMenuBar: true,
-    backgroundColor: '#1b1d29'
+    backgroundColor: '#f8f5f0'
   });
   const window = settings;
   lockNavigation(window);

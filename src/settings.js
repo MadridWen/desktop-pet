@@ -70,6 +70,18 @@ tabs.forEach((tab, index) => {
   });
 });
 
+const sheetMode = get('import-mode-sheet');
+const sheetPanel = get('sheet-mode');
+const partsPanel = get('parts-mode');
+
+function updateImportMode() {
+  sheetPanel.hidden = !sheetMode.checked;
+  partsPanel.hidden = sheetMode.checked;
+}
+
+get('import-modes').addEventListener('change', updateImportMode);
+updateImportMode();
+
 function imagePart(part) {
   return part === 'keyboard' ? 'keyboard-' + latest.keyboardLayout : part;
 }

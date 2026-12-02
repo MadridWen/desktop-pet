@@ -3,12 +3,12 @@
   max-height: calc(100% - 24px);
   overflow: auto;
   padding: 18px;
-  border: 1px solid #66586d;
+  border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
   color: inherit;
 }
-#placement-editor::backdrop { background: #11121ccc; }
+#placement-editor::backdrop { background: var(--dialog-backdrop); }
 .placement-header, .placement-actions {
   display: flex;
   align-items: center;
@@ -30,7 +30,7 @@
   overflow: hidden;
   isolation: isolate;
   border-radius: 10px;
-  background: radial-gradient(ellipse at 50% 33%, #e7d9d8, #c4b9c0 83%);
+  background: var(--preview-surface);
   touch-action: none;
   user-select: none;
   cursor: grab;
@@ -57,7 +57,7 @@
 .placement-offsets label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 3px 0; }
 .placement-offsets input {
   min-width: 0; width: 68%; padding: 3px 6px;
-  border: 1px solid #5a566d; border-radius: 5px; background: #303145; color: inherit;
+  border: 1px solid var(--line-strong); border-radius: 5px; background: var(--field); color: inherit;
   font: inherit; font-variant-numeric: tabular-nums;
 }
 #placement-reset { align-self: start; padding-inline: 0; margin-bottom: 6px; font-size: 12px; }

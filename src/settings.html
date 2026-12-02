@@ -38,16 +38,15 @@
         <h1>花影桌宠</h1>
       </div>
       <div class="masthead-actions">
-        <button id="show-pet" type="button" class="outlined">显示桌宠</button>
-        <button id="quit" type="button" class="quiet">退出应用</button>
+        <button id="show-pet" type="button" class="primary">显示桌宠</button>
+        <button id="quit" type="button" class="outlined">退出应用</button>
       </div>
     </header>
 
     <div class="layout">
       <figure class="monitor" aria-labelledby="preview-label">
         <figcaption id="preview-label">实时预览</figcaption>
-        <div class="preview-backdrop" aria-hidden="true"></div>
-        <div id="preview"></div>
+        <div class="preview-stage"><div id="preview"></div></div>
         <div id="preview-actions" role="group" aria-label="试播桌宠动作">
           <button type="button" class="outlined" data-action="typing" disabled>打字</button>
           <button type="button" class="outlined" data-action="mouse" disabled>握鼠标</button>
@@ -111,7 +110,8 @@
               <select id="outfit" disabled></select>
             </div>
             <form id="save-outfit" class="outfit-form">
-              <input id="outfit-name" type="text" placeholder="新造型名称" aria-label="新造型名称" maxlength="32" required>
+              <label for="outfit-name">新造型名称</label>
+              <input id="outfit-name" type="text" maxlength="32" required>
               <button type="submit" class="outlined" disabled>另存当前造型</button>
             </form>
             <div class="outfit-pack-actions">
@@ -122,15 +122,6 @@
             <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
           </div>
           <div class="settings-group">
-            <h2>整张素材图导入</h2>
-            <p class="detail">复制一条提示词，让 AI 把头部、躯干、手臂和键鼠画在同一张竖图上。选择这张图片即可裁剪成新造型。</p>
-            <div class="outfit-pack-actions">
-              <button id="sheet-copy-prompt" type="button" class="outlined" disabled>复制整图提示词</button>
-              <button id="sheet-export-template" type="button" class="quiet" disabled>导出长图模板</button>
-              <button id="sheet-import" type="button" class="outlined" disabled>选择长图</button>
-            </div>
-          </div>
-          <div class="settings-group">
             <h2>角色素材</h2>
             <div class="appearance-selector">
               <label for="character-preset">角色套装</label>
@@ -139,8 +130,28 @@
                 <option value="red-butterfly">红蝶</option>
               </select>
             </div>
-            <p class="detail">替换素材时建议使用透明 PNG。制作闭眼图时，请只编辑睁眼原图的眼睛区域。</p>
-            <ul class="parts" id="character-parts"></ul>
+            <fieldset class="import-modes" id="import-modes" aria-label="角色素材导入方式">
+              <label>
+                <input id="import-mode-sheet" type="radio" name="import-mode" aria-controls="sheet-mode" checked>
+                <span>整张素材图导入</span>
+              </label>
+              <label>
+                <input id="import-mode-parts" type="radio" name="import-mode" aria-controls="parts-mode">
+                <span>逐个部件导入</span>
+              </label>
+            </fieldset>
+            <div id="sheet-mode" class="import-sheet">
+              <p class="detail">从一张素材长图裁剪部件，预览后保存为新造型。</p>
+              <div class="import-sheet-actions">
+                <button id="sheet-import" type="button" class="primary" disabled>选择素材图</button>
+                <button id="sheet-export-template" type="button" class="outlined" disabled>导出长图模板</button>
+                <button id="sheet-copy-prompt" type="button" class="outlined" disabled>复制整图提示词</button>
+              </div>
+            </div>
+            <div id="parts-mode" hidden>
+              <p class="detail">建议使用透明 PNG。制作闭眼图时，只编辑睁眼原图的眼睛区域。</p>
+              <ul class="parts" id="character-parts"></ul>
+            </div>
           </div>
           <div class="settings-group">
             <h2>键鼠素材</h2>

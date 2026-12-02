@@ -7,7 +7,7 @@
   border-radius: 14px;
   background: var(--surface);
 }
-#image-review::backdrop { background: #10101bb8; }
+#image-review::backdrop { background: var(--dialog-backdrop); }
 #image-review-file { margin: 4px 0 12px; overflow-wrap: anywhere; }
 .image-review-panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .image-review-panes section { min-width: 0; }
@@ -17,7 +17,7 @@
   height: clamp(130px, 36vh, 260px);
   overflow: hidden;
   border-radius: 8px;
-  background: #363445;
+  background: var(--preview-surface);
 }
 .image-review-art {
   display: grid;

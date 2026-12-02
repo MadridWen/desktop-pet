@@ -5,10 +5,10 @@
   padding: 18px;
   color: inherit;
   background: var(--surface);
-  border: 1px solid #66586d;
+  border: 1px solid var(--line);
   border-radius: 14px;
 }
-#sheet-dialog::backdrop { background: #11121ccc; }
+#sheet-dialog::backdrop { background: var(--dialog-backdrop); }
 #sheet-file { margin: 4px 0 10px; overflow-wrap: anywhere; }
 .sheet-crop-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(185px, 2fr); gap: 16px; }
 .sheet-board-area {
@@ -17,7 +17,7 @@
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: #1d1e2a;
+  background: var(--wash);
 }
 #sheet-crop-stage {
   position: relative;
@@ -75,9 +75,9 @@
 #sheet-dialog input[type="number"], #sheet-dialog input[type="text"] {
   min-width: 0;
   padding: 4px 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 5px;
-  background: #303145;
+  background: var(--field);
   color: inherit;
   font: inherit;
 }
@@ -85,7 +85,7 @@
 #sheet-reset { justify-self: start; }
 .sheet-background-option { font-size: 12px; }
 #sheet-remove-background { accent-color: var(--accent); }
-#sheet-preview { position: relative; height: min(42vh, 320px); margin: 10px 0 6px; overflow: hidden; border-radius: 8px; background: #353443; }
+#sheet-preview { position: relative; height: min(42vh, 320px); margin: 10px 0 6px; overflow: hidden; border-radius: 8px; background: var(--preview-surface); }
 #sheet-preview[aria-busy="true"] .scene { visibility: hidden; }
 .sheet-name-label { margin: 10px 0 6px; }
 #sheet-devices { accent-color: var(--accent); }
