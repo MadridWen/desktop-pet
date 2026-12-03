@@ -94,7 +94,6 @@ function createScene(container, previewMaxScale, imageUrl) {
     .transformOrigin.split(' ').map(parseFloat);
 
   const identityMount = [1, 0, 0, 1, 0, 0];
-  const pairedLeftMount = [1, 0, 0, 1, -6, -6];
   function armAt(selector, bendSide, painted, imported, capImage) {
     const element = scene.querySelector(selector);
     const sleeve = element.querySelector('.sleeve');
@@ -271,8 +270,8 @@ function createScene(container, previewMaxScale, imageUrl) {
   function reachSupport(arm, x, y, contact, reach = arm.reach) {
     if (!contact) return origin;
     const scale = Math.max(1, figureScale);
-    const dx = centerX + (x - centerX) / scale - arm.shoulderX;
-    const dy = centerY + (y - centerY) / scale - arm.shoulderY;
+    const dx = centerX + (x - centerX) / scale - arm.shoulderX - arm.mount[4];
+    const dy = centerY + (y - centerY) / scale - arm.shoulderY - arm.mount[5];
     const length = Math.hypot(dx, dy);
     const shift = length > reach ? .62 * (1 - reach / length) * contact : 0;
     return { x: dx * shift, y: dy * shift };
@@ -311,19 +310,35 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (last && last.mount === mount && last.rig === rig && last.sleevePart === arm.sleevePart &&
         last.fittedShoulder === arm.fittedShoulder && last.x === targetX && last.y === targetY && last.heading === heading) return;
     arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, fittedShoulder: arm.fittedShoulder, x: targetX, y: targetY, heading };
-    const { pivotX, sleeveHeight } = arm;
+    const { pivotX, pivotY, sleeveHeight } = arm;
     const desired = heading - target.palm;
     const [xx, xy, yy] = arm.palmFit;
+    const seamY = (arm.fittedShoulder ? fittedSleeveCapEnd : arm.sleevePart ? butterflySleeveCapEnd : sleeveCapEnd) - pivotY;
+    const palmX = rig.tipX - rig.wristX, palmY = reachY - sleeveHeight;
+    const palmLength = Math.hypot(palmX, palmY);
+    const unitX = palmX / palmLength, unitY = palmY / palmLength;
+    const sleeveDrop = seamY + .6 * (sleeveHeight - seamY);
     function wristMatrix(angle) {
       const cos = Math.cos(angle), sin = Math.sin(angle);
-      const a = cos * xx - sin * xy, b = sin * xx + cos * xy;
-      const c = cos * xy - sin * yy, d = sin * xy + cos * yy;
+      let a = cos * xx - sin * xy, b = sin * xx + cos * xy;
+      let c = cos * xy - sin * yy, d = sin * xy + cos * yy;
+      const handDrop = b * palmX + d * palmY;
+      if (arm !== mouseHand && handDrop > 0) {
+        // Foreshorten the palm along the fingers on close keys. Its width and
+        // contact point stay fixed while the cuff has room below the shoulder.
+        const compress = 1 - Math.max(.65, Math.min(1, (targetY - mount[5] - sleeveDrop) / handDrop));
+        const offsetX = (a * unitX + c * unitY) * compress;
+        const offsetY = (b * unitX + d * unitY) * compress;
+        a -= offsetX * unitX;
+        b -= offsetY * unitX;
+        c -= offsetX * unitY;
+        d -= offsetY * unitY;
+      }
       return [a, b, c, d, targetX - a * reachX - c * reachY, targetY - b * reachX - d * reachY];
     }
     // A very close key leaves little room for wrist rotation. Keep the cuff
     // below the shoulder seam at both ends before fitting the intervening fabric.
     function clearsCap(m) {
-      const seamY = (arm.fittedShoulder ? fittedSleeveCapEnd : arm.sleevePart ? butterflySleeveCapEnd : sleeveCapEnd) - arm.pivotY;
       return [-pivotX, arm.width - pivotX].every(x => {
         const dx = m[0] * x + m[2] * sleeveHeight + m[4] - (mount[0] * x + mount[2] * seamY + mount[4]);
         const dy = m[1] * x + m[3] * sleeveHeight + m[5] - (mount[3] * seamY + mount[5]);
@@ -348,21 +363,25 @@ function createScene(container, previewMaxScale, imageUrl) {
     const cuffX = rig.wristX - pivotX;
     const wristX = dx + a * cuffX + c * sleeveHeight;
     const wristY = dy + b * cuffX + d * sleeveHeight;
-    const distance = Math.max(.001, Math.hypot(wristX, wristY));
+    const shoulderX = mount[4], shoulderY = mount[5];
+    const reachToCuffX = wristX - shoulderX, reachToCuffY = wristY - shoulderY;
+    const distance = Math.max(.001, Math.hypot(reachToCuffX, reachToCuffY));
+    const gripsMouse = arm === mouseHand;
+    const compact = gripsMouse ? 0 : Math.max(0, Math.min(1, (1.08 * sleeveHeight - distance) / (.23 * sleeveHeight)));
     const link = 58;
     const height = Math.sqrt(Math.max(0, link * link - distance * distance / 4));
     // A wrist close to the body needs room for the sleeve to fold out at the elbow.
     const closeReach = Math.max(0, Math.min(1, (65 - distance) / 31));
     const maxBend = arm.sleevePart ? 16 + 25 * closeReach : 22;
-    const gripsMouse = arm === mouseHand;
     // Keep the mouse elbow on the outside of the reach without folding the sleeve sharply.
-    const outward = Math.max(0, -arm.bendSide * wristX);
+    const outward = Math.max(0, -arm.bendSide * reachToCuffX);
     const side = gripsMouse ? .32 : arm.sleevePart ? Math.max(-.3, 1 - outward / 34) : 1;
-    const bend = arm.bendSide * side * Math.hypot(4, maxBend * Math.tanh(height / maxBend));
-    const jointX = wristX / 2 - bend * wristY / distance;
-    const elbowY = wristY / 2 + bend * wristX / distance;
-    const jointY = arm.bendSide > 0 && !gripsMouse ? Math.max(elbowY, Math.min(40, wristY * .76)) : elbowY;
-    arm.drawSleeve(rig, palm, mount, arm.sleevePart, arm.fittedShoulder, jointX, jointY, wristX, wristY);
+    const elbowSide = side + Math.max(0, .75 - side) * compact;
+    const bend = arm.bendSide * elbowSide * Math.hypot(4, maxBend * Math.tanh(height / maxBend));
+    const jointX = shoulderX + reachToCuffX / 2 - bend * reachToCuffY / distance;
+    const elbowY = reachToCuffY / 2 + bend * reachToCuffX / distance;
+    const jointY = shoulderY + (arm.bendSide > 0 && !gripsMouse ? Math.max(elbowY, Math.min(40, reachToCuffY * .76)) : elbowY);
+    arm.drawSleeve(rig, palm, mount, arm.sleevePart, arm.fittedShoulder, jointX, jointY, wristX, wristY, compact);
   }
 
   function armOpacity(element, opacity) {
@@ -376,17 +395,26 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Draw the authored pose as one piece, registering its shoulder and fingertips
     // to the same points the keyboard arm uses during the handoff.
     const { tipX, tipY } = arm.imported;
-    const restDepth = idle.bundled ? 6 * opacity : 0;
+    const relaxed = idle.bundled ? opacity : 0;
+    const y = target.targetY - 2.5 * relaxed;
+    const width = 1 + .18 * relaxed;
     const last = idle.lastPose;
-    if (last?.x === target.targetX && last.y === target.targetY - restDepth &&
+    if (last?.x === target.targetX && last.y === y && last.width === width &&
         last.mount === arm.mount && last.fittedShoulder === idle.fittedShoulder) return;
-    idle.lastPose = { x: target.targetX, y: target.targetY - restDepth, mount: arm.mount, fittedShoulder: idle.fittedShoulder };
+    idle.lastPose = { x: target.targetX, y, width, mount: arm.mount, fittedShoulder: idle.fittedShoulder };
     const matrix = sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY,
-      arm.mount[4], arm.mount[5], target.targetX, target.targetY - restDepth);
+      arm.mount[4], arm.mount[5], target.targetX, y, width);
     idle.section.style.transform = `translateY(var(--breath-y)) matrix(${matrix})`;
     if (idle.fittedShoulder) {
       idle.drawSleeve(arm.imported, matrix, arm.mount, null, true);
     }
+  }
+
+  // Leave room between cuff and shoulder if a repositioned keyboard is very close.
+  function liftForNearKey(arm, y, contact, supportY) {
+    const correction = Math.max(0, 1 - 1 / figureScale) * contact;
+    const depth = centerY + (y - centerY) * (1 - correction) - arm.shoulderY - arm.mount[5];
+    return Math.max(0, arm.sleeveHeight * .9 + supportY - depth) * contact;
   }
 
   function poseHands() {
@@ -436,6 +464,8 @@ function createScene(container, previewMaxScale, imageUrl) {
       const clearance = Math.max(0, x + 38 - leftX - support.x);
       leftX += clearance * (1 - left.contact) * right.contact * (1 - p);
     }
+    support.y -= Math.max(liftForNearKey(leftHand, leftY, left.contact, support.y),
+      liftForNearKey(rightHand, right.y + keyOffset.y, right.contact * (1 - p), support.y));
     const weight = (1 - p) / Math.max(1, left.contact + right.contact);
     for (const [axis, center, grip] of [['x', centerX, gripX], ['y', centerY, gripY]]) {
       const onKeys = (left[axis] + keyOffset[axis] - center) * left.contact +
@@ -760,11 +790,18 @@ function createScene(container, previewMaxScale, imageUrl) {
       const part = arm.element.dataset.placementPart;
       arm.fittedShoulder = bundled('body') && bundled(part) && aligned(part, 'body') && (arm !== mouseHand || sharedMouseCap);
     }
-    // Seat the red bow over the painted armhole and register the grip's cap to the typing sleeve.
-    leftHand.mount = leftHand.fittedShoulder ? pairedLeftMount
-      : butterfly && bundled('keyboard-hand') && bundled('body') ? [1, 0, 0, 1, -6, -4] : identityMount;
-    mouseHand.mount = sharedMouseCap ? (butterfly ? [.63, 0, -.17, 1, 4.3, 0] : [.84, 0, .34, 1, -.75, 0]) : identityMount;
-    const [a, , c, , e] = mouseHand.mount;
+    // Angle each sleeve's upper end into the torso around the fixed seam.
+    for (const hand of typingHands) {
+      const left = hand === leftHand;
+      const tilt = -.28 * hand.bendSide;
+      const seam = fittedSleeveCapEnd - hand.pivotY;
+      hand.mount = hand.fittedShoulder ? [1, 0, tilt, 1, (left ? -6 : 0) - tilt * seam, left ? -6 : 0]
+        : left && butterfly && bundled('keyboard-hand') && bundled('body') ? [1, 0, 0, 1, -6, -4] : identityMount;
+    }
+    // Express the grip in the typing shoulder's coordinates so its sewn-in end stays put.
+    const [a, c, e] = sharedMouseCap ? (butterfly ? [.63, -.17, 4.3] : [.84, .34, -.75]) : [1, 0, 0];
+    const [, , tilt, , shoulderX, shoulderY] = rightHand.mount;
+    mouseHand.mount = sharedMouseCap ? [a, 0, c + tilt, 1, e + shoulderX, shoulderY] : identityMount;
     mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
     scene.classList.toggle('shared-right-sleeve', sharedMouseCap);
     scene.classList.toggle('butterfly-armhole', butterfly && sharedMouseCap && bundled('body'));
