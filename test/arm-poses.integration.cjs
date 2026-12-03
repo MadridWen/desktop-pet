@@ -15,6 +15,7 @@ async function measurePoses() {
   const results = [];
   const shoulders = [];
   const restingPairs = [];
+  let blossomArmholesCovered;
   // Mark the anchors on the rendered sleeve and wrist to include ancestor transforms.
   function position(section, x, y) {
     const point = document.createElement('i');
@@ -70,6 +71,12 @@ async function measurePoses() {
   for (const [index, preset] of ['default', 'red-butterfly'].entries()) {
     scene.appearance({ ...defaults, characterPreset: preset, appearanceVersion: index + 1 });
     await loadArmImages();
+    if (preset === 'default') {
+      const torso = new OffscreenCanvas(272, 276).getContext('2d');
+      torso.drawImage(stage.querySelector('.body'), 0, 0, 272, 276);
+      blossomArmholesCovered = [76, 171].every(x =>
+        torso.getImageData(x, 71, 25, 7).data.every((value, i) => i % 4 !== 3 || value >= 230));
+    }
     scene.reset();
     shoulders.push(...['left', 'right'].map(side => {
       const group = stage.querySelector(`.${side}-arm-poses`);
@@ -208,7 +215,7 @@ async function measurePoses() {
     await new Promise(requestAnimationFrame);
     return { minArea, sleeveDrop, sleeveSample, landed };
   };
-  return { poses: results, shoulders, restingPairs };
+  return { poses: results, shoulders, restingPairs, blossomArmholesCovered };
 }
 
 function hasVisibleSleeve(image, sample) {
@@ -238,7 +245,8 @@ async function run() {
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
-  const { poses, shoulders, restingPairs } = await win.webContents.executeJavaScript(`(${measurePoses})()`);
+  const { poses, shoulders, restingPairs, blossomArmholesCovered } = await win.webContents.executeJavaScript(`(${measurePoses})()`);
+  assert.ok(blossomArmholesCovered, 'Blossom should have continuous torso fabric underneath both sleeve seams');
   for (const { preset, side, match, registration, movable, seated } of shoulders) {
     assert.ok(match && Math.max(...registration) < .1, `${preset}: the ${side} sleeve should use the same shoulder at rest and while typing (${registration})`);
     assert.ok(seated, `${preset}: the ${side} sleeve should tuck inward at the shoulder`);
