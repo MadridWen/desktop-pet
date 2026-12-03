@@ -799,12 +799,14 @@ function createScene(container, previewMaxScale, imageUrl) {
       hand.mount = hand.fittedShoulder ? [1, 0, tilt, 1, (left ? -6 : 0) - tilt * seam, left ? -6 : 0]
         : left && butterfly && bundled('keyboard-hand') && bundled('body') ? [1, 0, 0, 1, -6, -4] : identityMount;
     }
-    // Express the grip in the typing shoulder's coordinates so its sewn-in end stays put.
-    const [a, c, e] = sharedMouseCap ? (butterfly ? [.63, -.17, 4.3] : [.84, .34, -.75]) : [1, 0, 0];
+    // Keep Blossom's original grip sleeve intact so its piping and tassel run
+    // continuously into the shoulder. Red Butterfly reuses the typing cap.
+    const reuseGripCap = butterfly && sharedMouseCap;
+    const [a, c, e] = reuseGripCap ? [.63, -.17, 4.3] : [1, 0, 0];
     const [, , tilt, , shoulderX, shoulderY] = rightHand.mount;
     mouseHand.mount = sharedMouseCap ? [a, 0, c + tilt, 1, e + shoulderX, shoulderY] : identityMount;
     mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
-    scene.classList.toggle('shared-right-sleeve', sharedMouseCap);
+    scene.classList.toggle('shared-right-sleeve', reuseGripCap);
     scene.classList.toggle('butterfly-armhole', butterfly && sharedMouseCap && bundled('body'));
     for (const idle of idleArms) {
       idle.fittedShoulder = idle.bundled && idle.arm.fittedShoulder && aligned(idle.part, idle.typingPart);

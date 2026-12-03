@@ -16,6 +16,7 @@ async function measurePoses() {
   const shoulders = [];
   const restingPairs = [];
   let blossomArmholesCovered;
+  let blossomGripMatchesArtwork;
   // Mark the anchors on the rendered sleeve and wrist to include ancestor transforms.
   function position(section, x, y) {
     const point = document.createElement('i');
@@ -118,6 +119,13 @@ async function measurePoses() {
       const bend = ((cuff.x - shoulder.x) * (elbow.y - shoulder.y) - (cuff.y - shoulder.y) * (elbow.x - shoulder.x)) / distance(shoulder, cuff);
       return { key, landed, bend };
     });
+    if (preset === 'default') {
+      scene.reset();
+      scene.animate({ moved: true, x: 0, y: 0 });
+      const grip = stage.querySelector('.mouse-arm');
+      blossomGripMatchesArtwork = getComputedStyle(grip.querySelector('.upper-arm .cap-art')).display === 'none' &&
+        hits(position(grip.querySelector('.wrist'), 36.5, 128), '.mouse');
+    }
     scene.setActive(false);
     restingPairs.push({ preset, symmetric, keypad });
   }
@@ -229,7 +237,7 @@ async function measurePoses() {
     await new Promise(requestAnimationFrame);
     return { minArea, sleeveDrop, sleeveSample, landed };
   };
-  return { poses: results, shoulders, restingPairs, blossomArmholesCovered };
+  return { poses: results, shoulders, restingPairs, blossomArmholesCovered, blossomGripMatchesArtwork };
 }
 
 function hasVisibleSleeve(image, sample) {
@@ -275,8 +283,10 @@ async function run() {
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
-  const { poses, shoulders, restingPairs, blossomArmholesCovered } = await win.webContents.executeJavaScript(`(${measurePoses})()`);
+  const { poses, shoulders, restingPairs, blossomArmholesCovered, blossomGripMatchesArtwork } =
+    await win.webContents.executeJavaScript(`(${measurePoses})()`);
   assert.ok(blossomArmholesCovered, 'Blossom should have continuous torso fabric underneath both sleeve seams');
+  assert.ok(blossomGripMatchesArtwork, 'Blossom should keep its painted grip shoulder and meet the mouse');
   for (const { preset, side, match, registration, movable, seated } of shoulders) {
     assert.ok(match && Math.max(...registration) < .1, `${preset}: the ${side} sleeve should use the same shoulder at rest and while typing (${registration})`);
     assert.ok(seated, `${preset}: the ${side} sleeve should tuck inward at the shoulder`);
