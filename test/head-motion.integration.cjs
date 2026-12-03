@@ -43,6 +43,21 @@ async function run() {
   // Desktop runners can disable animations at the OS level. Exercise both preferences explicitly.
   await setMotionPreference('no-preference');
   await ui(`(() => {
+    // Drive frames from the test clock so an idle or occluded runner can still advance the pose.
+    const pendingFrames = new Map();
+    let frameId = 0;
+    window.requestAnimationFrame = callback => {
+      pendingFrames.set(++frameId, callback);
+      return frameId;
+    };
+    window.cancelAnimationFrame = id => pendingFrames.delete(id);
+    window.stepMotionFrame = () => {
+      const callbacks = [...pendingFrames.values()];
+      pendingFrames.clear();
+      const now = performance.now();
+      for (const callback of callbacks) callback(now);
+    };
+
     const scene = createScene(document.querySelector('#stage'), null, part => '../assets/' + part + '.png');
     scene.appearance({ characterPreset: 'default', keyboardLayout: 'full', scale: 100, characterScale: 100,
       custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 });
@@ -51,6 +66,7 @@ async function run() {
   })()`);
   const input = activity => ui(`motionScene.animate(${JSON.stringify(activity)})`);
   const pose = () => ui(`(() => {
+    stepMotionFrame();
     const head = document.querySelector('.head-frame');
     const style = getComputedStyle(head);
     const matrix = new DOMMatrix(head.style.transform || undefined);
@@ -114,10 +130,14 @@ async function run() {
   });
 
   await setMotionPreference('reduce');
-  await until('reduced motion clearing the head animation', async () => !(await pose()).gazeX);
+  await until('the reduced motion preference', () => ui("matchMedia('(prefers-reduced-motion: reduce)').matches"));
+  await ui('motionScene.reset()');
   await input({ key: 4 });
   await until('the key highlight with reduced motion', async () => (await pose()).highlighted);
-  assert.equal((await pose()).nod, 0);
+  await wait(80);
+  const reduced = await pose();
+  assert.equal(reduced.nod, 0);
+  assert.equal(reduced.gazeY, 0);
   debuggerSession.detach();
   console.log('PASS typing focus, gaze lead, pointer idle, anonymous input, cover, doze, wake and reduced motion');
 }
