@@ -2,6 +2,7 @@
 
 const sleeveCapEnd = 20;
 const butterflySleeveCapEnd = 12;
+const fittedSleeveCapEnd = 25;
 const butterflySleeveBounds = {
   // Opaque fabric extents of each strip in scene pixels, including edge filtering.
   // The grip's first three strips also contain the registered typing sleeve cap.
@@ -25,15 +26,22 @@ function sleeveBone(sx, sy, ex, ey, tx, ty, endX, endY) {
   return [a, b, c, d, tx - a * sx - c * sy, ty - b * sx - d * sy];
 }
 
-function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capImage) {
-  const width = container.offsetWidth, height = container.offsetHeight;
+function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capImage, resting = false) {
+  // The resting mesh starts hidden and shares the enclosing arm's canvas.
+  const { offsetWidth: width, offsetHeight: height } = container.parentElement;
 
   const fullWidth = [0, width];
 
   function piece(name, useCap = false) {
     const element = document.createElement('div');
     element.className = 'arm-section ' + name;
-    element.append(image.cloneNode());
+    const art = image.cloneNode();
+    if (resting) {
+      art.removeAttribute('data-part');
+      art.classList.remove('idle-arm-image');
+      art.hidden = false;
+    }
+    element.append(art);
     if (useCap && capImage) {
       const cap = capImage.cloneNode();
       cap.classList.add('cap-art');
@@ -74,6 +82,10 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
         const by = bottomMap[1] * x + bottomMap[3] * y1 + bottomMap[5];
         const c = (bx - ax) / (y1 - y0), d = (by - ay) / (y1 - y0);
         const e = ax - edge[0] * x - c * y0, f = ay - edge[1] * x - d * y0;
+        if (resting) {
+          element.style.transform = `translateY(var(--breath-y)) matrix(${edge[0]},${edge[1]},${c},${d},${e},${f})`;
+          return;
+        }
         // The entire shoulder edge breathes with the torso.
         // Taper that displacement in texture space to zero at the cuff.
         const span = cuffY - rows[0];
@@ -103,19 +115,19 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
   const wy = cuffY - pivotY;
   // Both shoulders keep a sewn-in sleeve cap. Below it successive
   // cross-sections let the fabric turn gradually toward the elbow and cuff.
-  const rows = [sleeveCapEnd, 27, 35, elbowY, 57, 69, 80, cuffY];
+  const rows = resting ? [sleeveCapEnd, 35, elbowY, cuffY] : [sleeveCapEnd, 27, 35, elbowY, 57, 69, 80, cuffY];
   const cap = piece('upper-arm', true);
   const strips = rows.slice(1).map((bottom, i) => band(i, bottom));
-  return (rig, jointX, jointY, wristX, wristY, palm, mount, sleevePart) => {
+  return (rig, palm, mount, sleevePart, fittedShoulder, jointX, jointY, wristX, wristY) => {
     const bounds = butterflySleeveBounds[sleevePart];
     // Butterfly's shoulder seam ends closer to the pivot than the template seam.
     // Let the upper arm turn from there when the wrist comes up near the shoulder.
-    rows[0] = bounds ? butterflySleeveCapEnd : sleeveCapEnd;
+    rows[0] = fittedShoulder ? fittedSleeveCapEnd : bounds ? butterflySleeveCapEnd : sleeveCapEnd;
     cap.style.clipPath = `inset(0 0 ${height - rows[0] - .5}px)`;
     const start = rows[0] - pivotY;
     const ex = rig.elbowX - pivotX, ey = elbowY - pivotY, wx = rig.wristX - pivotX;
-    const upper = sleeveBone(0, 0, ex, ey, 0, 0, jointX, jointY);
-    const lower = sleeveBone(ex, ey, wx, wy, jointX, jointY, wristX, wristY);
+    const upper = resting ? null : sleeveBone(0, 0, ex, ey, 0, 0, jointX, jointY);
+    const lower = resting ? null : sleeveBone(ex, ey, wx, wy, jointX, jointY, wristX, wristY);
     // Register a horizontal texture row between two attached edges. This is
     // also the well-defined fallback for short reaches with a foreshortened sleeve.
     function edge(matrix, y) {
@@ -130,9 +142,12 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
     for (const row of rows) {
       const y = row - pivotY, t = (y - start) / (wy - start);
       neutral.push(blend(root, end, t));
-      let m = blend(upper, lower, smooth((row - elbowY + 13) / 26));
-      m = blend(mount, m, smooth((row - rows[0]) / (elbowY + 6 - rows[0])));
-      m = blend(m, palm, smooth((row - cuffY + 20) / 20));
+      let m = blend(mount, palm, smooth(t));
+      if (!resting) {
+        m = blend(upper, lower, smooth((row - elbowY + 13) / 26));
+        m = blend(mount, m, smooth((row - rows[0]) / (elbowY + 6 - rows[0])));
+        m = blend(m, palm, smooth((row - cuffY + 20) / 20));
+      }
       bent.push(edge(m, y));
     }
     function valid(maps) {

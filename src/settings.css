@@ -36,8 +36,12 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
   background: linear-gradient(170deg, #edeaf8, #f3f0fa 60%, #e3daef);
 }
 .sidebar::before {
-  content: ""; position: absolute; inset: auto 7px 62px; height: min(33vh, 280px); z-index: -1;
-  background: url('../assets/settings-portrait.png') center bottom / contain no-repeat;
+  content: ""; position: absolute; inset: auto 0 32px; height: min(44vh, 330px); z-index: -1;
+  background: url('../assets/settings-portrait.png') 40% bottom / max(138px, 122%) auto no-repeat;
+  transform: scaleX(-1);
+  filter: brightness(.76) saturate(.8);
+  opacity: .36;
+  mask-image: linear-gradient(transparent, #000 16%, #000 79%, transparent);
   pointer-events: none;
 }
 .brand { display: flex; align-items: center; gap: 10px; margin: 0 6px 28px; font-size: 19px; }
