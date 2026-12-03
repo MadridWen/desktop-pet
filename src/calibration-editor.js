@@ -5,6 +5,8 @@ const calibrationLabels = {
   'keyboard-hand': ['肩根', '指尖接触点'],
   'keyboard-right-hand': ['肩根', '指尖接触点'],
   'mouse-hand': ['肩根', '两指指腹中点'],
+  'idle-left-arm': ['肩根', '指尖接触点'],
+  'idle-right-arm': ['肩根', '指尖接触点'],
   'keyboard-full': ['Esc 键中心', '数字区 Enter 键中心'],
   'keyboard-tkl': ['Esc 键中心', '右方向键中心'],
   mouse: ['鼠标外框左上角', '鼠标外框右下角']

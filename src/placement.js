@@ -3,7 +3,9 @@
 // Offsets use scene pixels at 100% scale. The closed head and its overlays follow the head.
 const petPlacement = (() => {
   const limit = 48;
-  const characterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+  const requiredCharacterParts = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+  const idleArmParts = ['idle-left-arm', 'idle-right-arm'];
+  const characterParts = [...requiredCharacterParts, ...idleArmParts];
   const deviceParts = ['keyboard-full', 'keyboard-tkl', 'mouse'];
   const parts = [...characterParts, ...deviceParts];
 
@@ -25,7 +27,7 @@ const petPlacement = (() => {
     return result;
   }
 
-  return { limit, characterParts, deviceParts, parts, validMap, clean };
+  return { limit, requiredCharacterParts, idleArmParts, characterParts, deviceParts, parts, validMap, clean };
 })();
 
 if (typeof module !== 'undefined') module.exports = petPlacement;

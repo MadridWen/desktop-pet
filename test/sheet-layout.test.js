@@ -3,21 +3,27 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const guides = require('../src/part-guides');
-const { width, height, slots, defaultRects, pixelRect } = require('../src/sheet-layout');
+const layout = require('../src/sheet-layout');
+const { pixelRect } = layout;
 
-test('nine distinct slots fit the sheet at their native aspect ratios', () => {
-  assert.deepEqual(slots.map(slot => slot.part).sort(), Object.keys(guides).sort());
-  const boxes = defaultRects();
-  for (const { part, cell } of slots) {
-    const rect = boxes[part], guide = guides[part];
-    assert.ok(rect.x > cell.x && rect.y > cell.y);
-    assert.ok(rect.x + rect.width < cell.x + cell.width && rect.y + rect.height < cell.y + cell.height);
-    assert.ok(Math.abs(rect.width * width / (rect.height * height) - guide.width / guide.height) < 1e-9);
+test('both long-sheet formats fit each part at its native aspect ratio', () => {
+  const idleParts = ['idle-left-arm', 'idle-right-arm'];
+  const all = Object.keys(guides).sort();
+  for (const format of ['standard', 'idle']) {
+    const { width, height, slots, defaultRects } = layout.forFormat(format);
+    assert.deepEqual(slots.map(slot => slot.part).sort(), format === 'idle' ? all : all.filter(part => !idleParts.includes(part)));
+    const boxes = defaultRects();
+    for (const { part, cell } of slots) {
+      const rect = boxes[part], guide = guides[part];
+      assert.ok(rect.x > cell.x && rect.y > cell.y);
+      assert.ok(rect.x + rect.width < cell.x + cell.width && rect.y + rect.height < cell.y + cell.height);
+      assert.ok(Math.abs(rect.width * width / (rect.height * height) - guide.width / guide.height) < 1e-9);
+    }
+    assert.equal(boxes.head.width, boxes['head-closed'].width);
+    assert.equal(boxes.head.height, boxes['head-closed'].height);
+    boxes.head.x = 0;
+    assert.notEqual(defaultRects().head.x, 0);
   }
-  assert.equal(boxes.head.width, boxes['head-closed'].width);
-  assert.equal(boxes.head.height, boxes['head-closed'].height);
-  boxes.head.x = 0;
-  assert.notEqual(defaultRects().head.x, 0);
 });
 
 test('pixel conversion preserves image edges and rejects invalid edits', () => {

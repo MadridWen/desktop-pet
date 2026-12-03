@@ -170,7 +170,7 @@ function setCalibration(part, points, version) {
 }
 
 function usesButterflyPart(part) {
-  return currentOutfit().characterPreset === 'red-butterfly' && (characterParts.includes(part) || part === 'head-closed');
+  return currentOutfit().characterPreset === 'red-butterfly' && (placement.requiredCharacterParts.includes(part) || part === 'head-closed');
 }
 
 function partFile(part) {
@@ -180,7 +180,7 @@ function partFile(part) {
 
 function bundledPart(part) {
   if (usesButterflyPart(part)) return asset('characters/red-butterfly/' + part);
-  return characterParts.includes(part) ? asset(part) : null;
+  return placement.requiredCharacterParts.includes(part) ? asset(part) : null;
 }
 
 function activePartFile(part) {
@@ -247,12 +247,12 @@ async function writeExportFile(file, data) {
   }
 }
 
-async function exportImageTemplate(part, rendered) {
+async function exportImageTemplate(part, rendered, format) {
   const sheet = part === 'sheet';
   if (!sheet && !parts.includes(part)) return { error: '没有找到这个部件的模板。' };
   if (choosing) return { error: '已有文件选择窗口打开。' };
   const owner = settings;
-  const guide = sheet ? sheetLayout : partGuides[part];
+  const guide = sheet ? sheetLayout.forFormat(format) : partGuides[part];
   choosing = true;
   try {
     updateSettingsLayer();
@@ -272,7 +272,7 @@ async function exportImageTemplate(part, rendered) {
     } else {
       data = characterTemplate(part, asset);
     }
-    const name = sheet ? '桌宠长图-九部件参考模板'
+    const name = sheet ? (guide.format === 'idle' ? '桌宠长图-十一部件参考模板' : '桌宠长图-九部件参考模板')
       : part === 'head-closed' ? '闭眼制作-当前睁眼原图' : guide.label + '-参考模板';
     const choice = await dialog.showSaveDialog(owner, {
       title: '导出参考模板', defaultPath: name + '.png', filters: [{ name: 'PNG', extensions: ['png'] }]
@@ -360,14 +360,14 @@ function outfitPackImage(url) {
   return appearanceImageResponse(part, png, group.calibration[part]);
 }
 
-async function beginSheetImport() {
+async function beginSheetImport(format) {
   if (choosing) return { error: '已有文件选择窗口打开。' };
   const owner = settings;
   choosing = true;
   sheetDraft = null;
   try {
     updateSettingsLayer();
-    const result = await dialog.showOpenDialog(owner, { title: '选择九部件长图', properties: ['openFile'],
+    const result = await dialog.showOpenDialog(owner, { title: '选择部件长图', properties: ['openFile'],
       filters: [{ name: 'PNG / JPEG', extensions: ['png', 'jpg', 'jpeg'] }] });
     if (result.canceled) return {};
     const [file] = result.filePaths;
@@ -375,13 +375,13 @@ async function beginSheetImport() {
     if (!stat.isFile() || stat.size > maxSheetBytes) return { error: '请选择 32 MB 以内的 PNG 或 JPEG 长图。' };
     const buffer = await fsp.readFile(file);
     if (owner !== settings || owner.isDestroyed()) return {};
-    const draft = prepareSheet(buffer);
+    const draft = prepareSheet(buffer, format);
     const summary = previewSheet(draft, draft.rects, true);
     draft.id = randomUUID();
     draft.version = appearanceVersion;
     sheetDraft = draft;
     return { id: draft.id, filename: path.basename(file), width: draft.width, height: draft.height,
-      rects: draft.rects, detectedParts: draft.detectedParts, background: draft.background, ...summary };
+      format: draft.layout.format, rects: draft.rects, detectedParts: draft.detectedParts, background: draft.background, ...summary };
   } catch (error) {
     console.error('Could not open sheet:', error.message);
     return { error: error.code ? '长图读取失败，请重新选择文件。' : error.message };
@@ -418,7 +418,7 @@ function commitSheetImport(id, revision, name, devices) {
   if (!draft || draft.id !== id || draft.version !== appearanceVersion || revision !== draft.revision) {
     return { error: '裁剪预览已更改，请重新预览后再导入。' };
   }
-  const required = devices === true ? [...characterParts, ...deviceParts] : characterParts;
+  const required = devices === true ? [...placement.requiredCharacterParts, ...deviceParts] : placement.requiredCharacterParts;
   for (const part of required) if (!draft.images[part]) return { error: '请先调整「' + partGuides[part].label + '」的裁剪框。' };
   const preset = currentOutfit().characterPreset;
   const presets = Object.fromEntries(characterPresets.map(p => [p, { images: {}, calibration: {} }]));
@@ -1209,7 +1209,7 @@ function startApp() {
   route('pet:quit', () => [settings], () => app.quit());
   route('pet:set-options', () => [settings], (_window, options) => changeOptions(options, true));
   appearanceRoute('pet:export-image-template', exportImageTemplate);
-  route('pet:copy-sheet-prompt', () => [settings], () => clipboard.writeText(sheetLayout.prompt));
+  route('pet:copy-sheet-prompt', () => [settings], (_window, format) => clipboard.writeText(sheetLayout.forFormat(format).prompt));
   route('pet:copy-image-prompt', () => [settings], (_window, part) => {
     if (!parts.includes(part)) return { error: '没有找到这个部件的提示词。' };
     return clipboard.writeText(imagePrompt(part));

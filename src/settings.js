@@ -24,7 +24,8 @@ const labels = [
   ['body', '上半身'],
   ['keyboard-hand', '键盘左手'],
   ['keyboard-right-hand', '键盘右手'],
-  ['mouse-hand', '鼠标右手']
+  ['mouse-hand', '鼠标右手'],
+  ...petPlacement.idleArmParts.map(part => [part, partGuides[part].label])
 ];
 const rows = new Map();
 const statuses = {
@@ -189,8 +190,9 @@ for (const [part, label] of labels) {
   }));
   copy.setAttribute('aria-label', `复制提示词（${label}）`);
   replace.setAttribute('aria-label', '替换' + label);
-  if (part === 'head-closed') restore.textContent = '移除';
-  restore.setAttribute('aria-label', (part === 'head-closed' ? '移除' : '恢复默认') + label);
+  const removable = part === 'head-closed' || petPlacement.idleArmParts.includes(part);
+  if (removable) restore.textContent = '移除';
+  restore.setAttribute('aria-label', (removable ? '移除' : '恢复默认') + label);
   copy.addEventListener('click', () =>
     action(() => api.copyImagePrompt(imagePart(part)), `已复制${label}提示词到剪贴板。`));
   replace.addEventListener('click', () => editAppearance(() => reviewImageImport(latest, imagePart(part), label)));
@@ -237,7 +239,7 @@ function renderParts() {
   get('outfit').disabled = !latest || importing;
   get('save-outfit').querySelector('button').disabled = !latest || importing;
   get('import-outfit-pack').disabled = get('export-outfit-pack').disabled = !latest || importing;
-  for (const id of ['sheet-copy-prompt', 'sheet-export-template', 'sheet-import']) {
+  for (const id of ['sheet-format', 'sheet-copy-prompt', 'sheet-export-template', 'sheet-import']) {
     get(id).disabled = !latest || importing;
   }
   if (!latest) return;
@@ -246,9 +248,10 @@ function renderParts() {
   const butterfly = latest.characterPreset === 'red-butterfly';
   for (const [part, row] of rows) {
     const name = imagePart(part);
+    const idleArm = petPlacement.idleArmParts.includes(part);
     const custom = latest.custom.includes(name);
     const requiresHead = part === 'head-closed' && !butterfly && !latest.custom.includes('head');
-    row.image.hidden = ((part === 'keyboard' || part === 'mouse') && !custom)
+    row.image.hidden = ((part === 'keyboard' || part === 'mouse' || idleArm) && !custom)
       || (part === 'head-closed' && !custom && !latest.blinkFrame);
     if (row.image.hidden) {
       row.image.removeAttribute('src');
@@ -257,12 +260,18 @@ function renderParts() {
       if (row.image.src !== url) row.image.src = url;
     }
     row.detail.textContent = custom ? '自定义图片' : '默认素材';
+    if (idleArm) {
+      row.detail.textContent = custom ? '休息时使用' : '可选素材';
+      row.replace.textContent = custom ? '替换' : '导入';
+      row.replace.setAttribute('aria-label', row.replace.textContent + partGuides[part].label);
+    }
     if (part === 'head-closed') {
       if (latest.blinkFrame) row.detail.textContent = '已启用眨眼';
       else if (custom) row.detail.textContent = '需重新导入';
       else row.detail.textContent = requiresHead ? '先替换头部' : '尚未导入';
     }
-    row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || (part === 'keyboard-hand' && (butterfly || custom)));
+    row.image.classList.toggle('mirror-thumb', part === 'mouse-hand' || part === 'idle-left-arm' ||
+      (part === 'keyboard-hand' && (butterfly || custom)));
     row.template.disabled = importing;
     row.copy.disabled = importing;
     row.replace.disabled = importing || requiresHead;
@@ -386,14 +395,15 @@ get('import-outfit-pack').addEventListener('click', () => editAppearance(async (
   return result;
 }));
 get('show-pet').addEventListener('click', () => action(api.showPet));
-get('sheet-copy-prompt').addEventListener('click', () => action(() => api.copySheetPrompt(), '整图提示词已复制。'));
+const sheetFormat = get('sheet-format');
+get('sheet-copy-prompt').addEventListener('click', () => action(() => api.copySheetPrompt(sheetFormat.value), '整图提示词已复制。'));
 get('sheet-export-template').addEventListener('click', () => editAppearance(async () => {
-  const result = await exportSheetLayoutTemplate();
+  const result = await exportSheetLayoutTemplate(sheetFormat.value);
   if (result?.saved) report('长图模板已导出。');
   return result;
 }));
 get('sheet-import').addEventListener('click', () => editAppearance(async () => {
-  const result = await reviewPetSheet(api, latest);
+  const result = await reviewPetSheet(api, latest, sheetFormat.value);
   if (result?.saved) report('已从长图创建并切换到新造型。');
   return result;
 }));

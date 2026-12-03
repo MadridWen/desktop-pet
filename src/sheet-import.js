@@ -1,7 +1,7 @@
 'use strict';
 
 const { nativeImage } = require('electron');
-const layout = require('./sheet-layout');
+const sheetLayouts = require('./sheet-layout');
 const removeLightBorder = require('./sheet-background');
 const removeSmoothBackground = require('./sheet-smooth-background');
 const { detectSheet } = require('./sheet-detection');
@@ -41,7 +41,7 @@ function decodeSheet(buffer) {
   const input = nativeImage.createFromBuffer(buffer);
   if (input.isEmpty()) throw new Error('无法解码这张长图。');
   const size = input.getSize();
-  if (size.width < 32 || size.height < 48) throw new Error('图片过小，请选择能看清九个部件的长图。');
+  if (size.width < 32 || size.height < 48) throw new Error('图片过小，请选择能看清各部件的长图。');
   return input;
 }
 
@@ -64,18 +64,19 @@ function hasClearPixels(bitmap) {
   return false;
 }
 
-function prepareSheet(buffer) {
+function prepareSheet(buffer, format) {
+  const layout = sheetLayouts.forFormat(format);
   const source = decodeSheet(buffer);
   const size = source.getSize();
   const pixels = source.toBitmap();
   let clean = removeLightBorder(pixels, size.width, size.height);
-  let detection = detectSheet(clean || pixels, size.width, size.height);
+  let detection = detectSheet(clean || pixels, size.width, size.height, layout);
   let background = clean ? 'light' : 'original';
   if (!clean && !hasClearPixels(pixels)) {
     background = 'opaque';
     const smooth = removeSmoothBackground(pixels, size.width, size.height);
     if (smooth) {
-      const attempt = detectSheet(smooth, size.width, size.height);
+      const attempt = detectSheet(smooth, size.width, size.height, layout);
       if (attempt.outlinedParts.length === layout.slots.length) {
         clean = smooth;
         detection = attempt;
@@ -86,7 +87,7 @@ function prepareSheet(buffer) {
   const { rects: detected, cleanCrop, detectedParts } = detection;
   const rects = {};
   for (const { part } of layout.slots) rects[part] = layout.pixelRect(detected[part], size.width, size.height);
-  return { ...size, source, background, detectedParts, clean: clean ? nativeImage.createFromBitmap(clean, size) : source,
+  return { ...size, layout, source, background, detectedParts, clean: clean ? nativeImage.createFromBitmap(clean, size) : source,
     sourcePng: source.toPNG(), cleanCrop, initialRects: rects, rects, revision: 0, cache: {}, images: {}, issues: {}, blink: null };
 }
 
@@ -126,7 +127,7 @@ function alignAndBlink(open, closed) {
 function previewSheet(draft, rects, removeBackground) {
   const image = removeBackground ? draft.clean : draft.source;
   const validated = {};
-  for (const { part, label } of layout.slots) {
+  for (const { part, label } of draft.layout.slots) {
     const rect = rects?.[part];
     if (!rect || !['x','y','width','height'].every(key => Number.isSafeInteger(rect[key])) ||
         rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 ||
@@ -134,7 +135,7 @@ function previewSheet(draft, rects, removeBackground) {
     validated[part] = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   }
   const images = {}, issues = {}, cache = {}, calibration = {};
-  for (const { part } of layout.slots) {
+  for (const { part } of draft.layout.slots) {
     const rect = validated[part];
     const key = [removeBackground, rect.x, rect.y, rect.width, rect.height].join(',');
     cache[part] = draft.cache[part]?.key === key ? draft.cache[part] : { key, value: cropSlot(image, rect, part, draft, removeBackground) };
@@ -157,7 +158,7 @@ function previewSheet(draft, rects, removeBackground) {
           images['head-closed'] = result.png;
           blink = result.blink;
         }
-      } catch { /* The other eight parts can be used without a matching closed head. */ }
+      } catch { /* The other parts can be used without a matching closed head. */ }
     }
     if (!blink) {
       delete images['head-closed'];

@@ -1,6 +1,6 @@
 'use strict';
 
-const layout = require('./sheet-layout');
+const standardLayout = require('./sheet-layout');
 const guides = require('./part-guides');
 
 // Sample the perimeter first. Only treat a light colour as paper when it also covers the border.
@@ -86,7 +86,7 @@ function findComponents(mask, w, h) {
   return { labels, components };
 }
 
-function detectSheet(bitmap, width, height) {
+function detectSheet(bitmap, width, height, layout = standardLayout) {
   const result = { rects: layout.defaultRects(), detectedParts: [], outlinedParts: [], cleanCrop: () => null };
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 32 || height < 48 ||
       !bitmap || bitmap.length !== width * height * 4) return result;

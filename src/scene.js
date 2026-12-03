@@ -16,6 +16,12 @@ function createScene(container, previewMaxScale, imageUrl) {
     return `<div class="arm ${pose}" data-placement-part="${part}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div>${folded}</div>`;
   }
 
+  function idleMarkup(pose, part, imageClass) {
+    return `<div class="arm ${pose} pose-inactive" data-placement-part="${part}">
+      <div class="arm-section"><img class="part ${imageClass} custom idle-arm-image" data-part="${part}" alt="" hidden></div>
+    </div>`;
+  }
+
   container.innerHTML = `
     <div class="scene scene-paused" aria-hidden="true">
       <div class="workstation">
@@ -42,9 +48,13 @@ function createScene(container, previewMaxScale, imageUrl) {
           <img class="device-image" alt="" hidden>
           <i class="mouse-left"></i><i class="mouse-right"></i><i class="mouse-wheel"></i>
         </div>
-        ${armMarkup('keyboard-arm', 'keyboard-hand')}
+        <div class="left-arm-poses">
+          ${armMarkup('keyboard-arm', 'keyboard-hand')}
+          ${idleMarkup('keyboard-arm idle-left-arm', 'idle-left-arm', 'keyboard-hand')}
+        </div>
         <div class="right-arm-poses">
           ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
+          ${idleMarkup('keyboard-right-arm idle-right-arm', 'idle-right-arm', 'keyboard-right-hand')}
           ${armMarkup('mouse-arm pose-inactive', 'mouse-hand')}
         </div>
       </div>
@@ -134,6 +144,16 @@ function createScene(container, previewMaxScale, imageUrl) {
     { elbowX: 28, wristX: 58, tipX: 85, tipY: 122 },
     { elbowX: 13, wristX: 38, tipX: 73, tipY: 123 }), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
+  const idleArms = [[leftHand, 'idle-left-arm'], [rightHand, 'idle-right-arm']].map(([arm, part]) => {
+    const element = scene.querySelector(`[data-placement-part="${part}"]`);
+    const image = element.querySelector('img');
+    element.style.transformOrigin = arm.element.style.transformOrigin;
+    image.addEventListener('load', () => {
+      image.hidden = !image.naturalWidth;
+      poseHands();
+    });
+    return { element, image, section: image.parentElement };
+  });
   // The grip anchor is midway between the two finger pads, on either side of the wheel.
   const mouseHand = armAt('.mouse-arm', 1,
     { elbowX: 94, wristX: 50, tipX: 36.5, tipY: 128 },
@@ -147,7 +167,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   const keyReturnTime = 240;
   const mouseTravelTime = 250;
   let keyTimer, idleTimer, typingFocusTimer, poseFrame, activeKey, activeHand, mouseTravel;
-  let sceneActive = false;
+  let sceneActive = false, placementPose;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
   let lookTime, slowLook = false;
@@ -334,6 +354,22 @@ function createScene(container, previewMaxScale, imageUrl) {
     arm.drawSleeve(rig, jointX, jointY, wristX, wristY, palm, mount, arm.sleevePart);
   }
 
+  function armOpacity(element, opacity) {
+    element.classList.toggle('pose-inactive', opacity === 0);
+    element.style.opacity = opacity;
+  }
+
+  function poseIdleArm(arm, idle, target, opacity) {
+    armOpacity(idle.element, opacity);
+    if (!opacity) return;
+    // Draw the authored pose as one piece, registering its shoulder and fingertips
+    // to the same points the keyboard arm uses during the handoff.
+    const { tipX, tipY } = arm.imported;
+    const matrix = sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY,
+      arm.mount[4], arm.mount[5], target.targetX, target.targetY);
+    idle.section.style.transform = `translateY(var(--breath-y)) matrix(${matrix})`;
+  }
+
   function poseHands() {
     const p = mouseProgress;
     const mouseOffset = offsetFor('mouse'), keyOffset = offsetFor('keyboard-' + keyboardLayout);
@@ -401,14 +437,21 @@ function createScene(container, previewMaxScale, imageUrl) {
         requestPoseFrame();
       }
     }
-    placeArm(leftHand, handTarget(leftHand, leftX, leftY, left.contact, support));
+    const idleVisible = placementPose !== 'typing' && !scene.classList.contains('covering-eyes');
+    const [leftIdle, rightIdle] = idleArms;
+    const leftTarget = handTarget(leftHand, leftX, leftY, left.contact, support);
+    const leftIdleOpacity = idleVisible && !leftIdle.image.hidden ? 1 - left.contact : 0;
+    poseIdleArm(leftHand, leftIdle, leftTarget, leftIdleOpacity);
+    armOpacity(leftHand.element, 1 - leftIdleOpacity);
+    if (leftIdleOpacity < 1) placeArm(leftHand, leftTarget);
     const typing = handTarget(rightHand, x, y, contact, support);
     const gripping = handTarget(mouseHand, x, y, contact, support);
     const heading = typing.heading + (gripping.heading - typing.heading) * p;
     const mix = Math.max(0, Math.min(1, (p - .4) / .25));
-    for (const [arm, target, opacity] of [[rightHand, typing, 1 - mix], [mouseHand, gripping, mix]]) {
-      arm.element.classList.toggle('pose-inactive', opacity === 0);
-      arm.element.style.opacity = opacity;
+    const rightIdleOpacity = idleVisible && !rightIdle.image.hidden ? (1 - contact) * (1 - mix) : 0;
+    poseIdleArm(rightHand, rightIdle, typing, rightIdleOpacity);
+    for (const [arm, target, opacity] of [[rightHand, typing, 1 - mix - rightIdleOpacity], [mouseHand, gripping, mix]]) {
+      armOpacity(arm.element, opacity);
       if (opacity) placeArm(arm, target, heading);
     }
   }
@@ -642,10 +685,15 @@ function createScene(container, previewMaxScale, imageUrl) {
     sceneActive = active;
     scene.classList.toggle('scene-paused', !active);
     if (!active) reset();
+    else if (placementPose) {
+      placementPose = null;
+      poseHands();
+    }
   }
 
   function setPlacementPose(pose) {
     setActive(false);
+    placementPose = pose;
     setDozing(false);
     setCoverEyes(false);
     mouseEngaged = pose === 'mouse';
@@ -745,8 +793,9 @@ function createScene(container, previewMaxScale, imageUrl) {
 
   function setCoverEyes(value) {
     if (scene.classList.contains('covering-eyes') === value) return;
-    if (value) reset({ easeHead: true });
     scene.classList.toggle('covering-eyes', value);
+    if (value) reset({ easeHead: true });
+    else poseHands();
   }
 
   function setDozing(dozing) {
@@ -832,6 +881,10 @@ function createScene(container, previewMaxScale, imageUrl) {
       if (butterfly || state.custom.includes('head')) defaultDetails.hidden = true;
       for (const part of scene.querySelectorAll('[data-part]')) {
         const name = part.dataset.part;
+        if (part.classList.contains('idle-arm-image')) {
+          setOptionalImage(part, customImageUrl(name, state));
+          continue;
+        }
         part.classList.toggle('custom', butterfly || state.custom.includes(name));
         const url = partUrl(name, state);
         if (part.getAttribute('src') !== url) part.src = url;

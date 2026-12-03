@@ -19,7 +19,7 @@ function bindSheetCrops(dialog, sheet, events) {
 
   regions.replaceChildren();
   select.replaceChildren();
-  for (const { part, label } of petSheetLayout.slots) {
+  for (const { part, label } of petSheetLayout.forFormat(sheet.format).slots) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sheet-region';
@@ -147,8 +147,8 @@ function bindSheetCrops(dialog, sheet, events) {
   return rectangles;
 }
 
-async function reviewPetSheet(api, current) {
-  const sheet = await api.beginSheetImport();
+async function reviewPetSheet(api, current, format) {
+  const sheet = await api.beginSheetImport(format);
   if (!sheet?.id) return sheet;
   const dialog = document.getElementById('sheet-dialog');
   const field = id => dialog.querySelector('#sheet-' + id);
@@ -156,6 +156,7 @@ async function reviewPetSheet(api, current) {
   const devices = field('devices'), name = field('name');
   const apply = field('apply'), back = field('back'), next = field('next');
   const removeBackground = field('remove-background');
+  const { slots } = petSheetLayout.forFormat(sheet.format);
   function showGuidance() {
     const messages = [];
     if (sheet.background === 'opaque') {
@@ -165,16 +166,15 @@ async function reviewPetSheet(api, current) {
     } else if (['light', 'smooth'].includes(sheet.background) && !removeBackground.checked) {
       messages.push('当前使用原图，背景将随部件一起导入。');
     }
-    const missing = petSheetLayout.slots.filter(slot => !sheet.detectedParts.includes(slot.part));
-    if (missing.length === petSheetLayout.slots.length) messages.push('未识别到部件分界，九个裁框的初始位置取自模板，请逐框检查。');
+    const missing = slots.filter(slot => !sheet.detectedParts.includes(slot.part));
+    if (missing.length === slots.length) messages.push('未识别到部件分界，裁框的初始位置取自模板，请逐框检查。');
     else if (missing.length) messages.push('以下裁框的初始位置取自模板，请检查：' + missing.map(slot => slot.label).join('、') + '。');
     field('guidance').textContent = messages.join(' ');
     field('guidance').hidden = !messages.length;
   }
   const controller = new AbortController();
   const events = { signal: controller.signal };
-  const deviceParts = ['keyboard-full', 'keyboard-tkl', 'mouse'];
-  const required = ['head', 'body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+  const { deviceParts, requiredCharacterParts: required } = petPlacement;
   let candidate = sheet, lastRequest = null, previewVersion = 0;
   let rectangles, scene, player;
   let ready = false, committing = false, saved = false;

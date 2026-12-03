@@ -144,6 +144,13 @@
             </fieldset>
             <div id="sheet-mode" class="import-sheet">
               <p class="detail">将长图模板和提示词一起交给生图工具。使用透明背景或纯白底，部件之间留出空隙。</p>
+              <div class="appearance-selector">
+                <label for="sheet-format">长图布局</label>
+                <select id="sheet-format">
+                  <option value="standard">9 部件（原版布局）</option>
+                  <option value="idle">11 部件（含空闲双臂）</option>
+                </select>
+              </div>
               <div class="import-sheet-actions">
                 <button id="sheet-import" type="button" class="primary" disabled>选择素材图</button>
                 <button id="sheet-export-template" type="button" class="outlined" disabled>导出长图模板</button>
@@ -256,6 +263,7 @@
         <button type="button" class="quiet" id="placement-reset">重置当前部件</button>
         <label for="placement-pose">预览姿势</label>
         <select id="placement-pose">
+          <option value="idle">双手空闲</option>
           <option value="typing">打字</option>
           <option value="mouse">握鼠标</option>
         </select>
