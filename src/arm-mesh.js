@@ -56,7 +56,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
   // Each half of a joint band is a textured quad made of two triangles. The
   // upper and lower edges follow their respective bones, meeting at shared vertices.
   function band(index, bottom) {
-    const useCap = rows[index] < 40;
+    const useCap = rows[index] < 42;
     const halves = Array.from({ length: 2 }, () => [piece('joint-face', useCap), piece('joint-face', useCap)]);
     let lastSplit, lastBounds, lastTop;
     return (topMap, bottomMap, split, bounds) => {
@@ -141,16 +141,22 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
       return t * t * (3 - 2 * t);
     }
     const neutral = [], bent = [];
+    const smoothShoulder = fittedShoulder && !bounds && !resting;
     for (const row of rows) {
       const y = row - pivotY, t = (y - start) / (wy - start);
-      neutral.push(blend(root, end, t));
+      const continuous = blend(root, end, t);
+      neutral.push(continuous);
       let m = blend(mount, palm, smooth(t));
       if (!resting) {
         m = blend(upper, lower, smooth((row - elbowY + 13) / 26));
         m = blend(mount, m, smooth((row - rows[0]) / (elbowY + 6 - rows[0])));
         m = blend(m, palm, smooth((row - cuffY + 20) / 20));
       }
-      bent.push(edge(m, y));
+      const shaped = edge(m, y);
+      // Keep Blossom's painted shoulder piping on a continuous curve as the arm
+      // reaches out. Leave the lower sleeve free to fold around the elbow.
+      const relax = smoothShoulder ? .9 * (1 - smooth((row - 35) / (57 - 35))) : 0;
+      bent.push(relax ? blend(shaped, continuous, relax) : shaped);
     }
     if (elbowFlex) {
       // Bow the sleeve toward the elbow on close keys. Move each band without
