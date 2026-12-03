@@ -27,7 +27,8 @@ function sleeveBone(sx, sy, ex, ey, tx, ty, endX, endY) {
 }
 
 function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capImage, resting = false) {
-  const width = container.offsetWidth, height = container.offsetHeight;
+  // The resting mesh starts hidden and shares the enclosing arm's canvas.
+  const { offsetWidth: width, offsetHeight: height } = container.parentElement;
 
   const fullWidth = [0, width];
 

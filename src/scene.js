@@ -94,6 +94,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     .transformOrigin.split(' ').map(parseFloat);
 
   const identityMount = [1, 0, 0, 1, 0, 0];
+  const pairedLeftMount = [1, 0, 0, 1, -6, -6];
   function armAt(selector, bendSide, painted, imported, capImage) {
     const element = scene.querySelector(selector);
     const sleeve = element.querySelector('.sleeve');
@@ -130,8 +131,9 @@ function createScene(container, previewMaxScale, imageUrl) {
 
   // The reversed keyboard puts F and J together on the far side of the desk.
   // Relax each hand over its own shoulder's side of the keyboard between presses.
-  function restPoint(side, sleevePart) {
+  function restPoint(side, sleevePart, paired = false) {
     const row = keyPoint(keys.get(9)).y;
+    if (paired) return { x: centerX + side * 29, y: row + 1, contact: 0 };
     if (sleevePart) return { x: centerX + 3 + side * 29, y: row + 1, contact: 0 };
     return { x: keyboard.offsetLeft + keyboard.offsetWidth / 2 - 7 + side * 34, y: row, contact: 0 };
   }
@@ -560,10 +562,18 @@ function createScene(container, previewMaxScale, imageUrl) {
     keyboard.dataset.placementPart = 'keyboard-' + layout;
     scene.classList.toggle('keyboard-tkl', layout === 'tkl');
     keySplit = typingMidpoint();
-    leftHand.rest = restPoint(1, leftHand.sleevePart);
-    rightHand.rest = restPoint(-1, rightHand.sleevePart);
-    for (const hand of typingHands) moveTypingHand(hand, hand.rest, 125);
+    positionRestingHands(true);
     poseHands();
+  }
+
+  function positionRestingHands(layoutChanged = false) {
+    const paired = idleArms.every(idle => idle.fittedShoulder);
+    for (const hand of typingHands) {
+      const point = restPoint(-hand.bendSide, hand.sleevePart, paired);
+      if (!layoutChanged && hand.rest.x === point.x && hand.rest.y === point.y) continue;
+      hand.rest = point;
+      if (hand !== activeHand) moveTypingHand(hand, point, 125);
+    }
   }
 
   function tapKeyboard(key, target) {
@@ -751,8 +761,8 @@ function createScene(container, previewMaxScale, imageUrl) {
       arm.fittedShoulder = bundled('body') && bundled(part) && aligned(part, 'body') && (arm !== mouseHand || sharedMouseCap);
     }
     // Seat the red bow over the painted armhole and register the grip's cap to the typing sleeve.
-    leftHand.mount = butterfly && bundled('keyboard-hand') && bundled('body')
-      ? [1, 0, 0, 1, -6, -4] : identityMount;
+    leftHand.mount = leftHand.fittedShoulder ? pairedLeftMount
+      : butterfly && bundled('keyboard-hand') && bundled('body') ? [1, 0, 0, 1, -6, -4] : identityMount;
     mouseHand.mount = sharedMouseCap ? (butterfly ? [.63, 0, -.17, 1, 4.3, 0] : [.84, 0, .34, 1, -.75, 0]) : identityMount;
     const [a, , c, , e] = mouseHand.mount;
     mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
@@ -763,6 +773,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       idle.element.classList.toggle('shared-idle-sleeve', idle.fittedShoulder);
       idle.section.style.clipPath = idle.fittedShoulder ? `inset(${idleJoin - .5}px 0 0)` : '';
     }
+    positionRestingHands();
   }
 
   const resize = () => {
@@ -912,10 +923,6 @@ function createScene(container, previewMaxScale, imageUrl) {
         arm.palmFit = [across + (along - across) * ux * ux, (along - across) * ux * uy,
           across + (along - across) * uy * uy];
         arm.reach = sleevePart ? 74 + length * along : 117;
-        if (arm !== mouseHand) {
-          arm.rest = restPoint(-arm.bendSide, sleevePart);
-          moveTypingHand(arm, arm.rest, 125);
-        }
       }
       scene.classList.toggle('butterfly-hair', butterfly && !state.custom.includes('head'));
       scene.classList.toggle('butterfly-neck', butterfly && !state.custom.includes('head') && !state.custom.includes('body'));
