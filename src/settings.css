@@ -22,7 +22,7 @@ html { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #c7bfdb
 body { margin: 0; }
 h1, h2, p, figure { margin: 0; }
 h2, .monitor figcaption { font-size: 16px; font-weight: 680; line-height: 1.45; }
-h2, .monitor figcaption, .side-nav button, .tabs button, #quit { display: flex; align-items: center; gap: 10px; }
+h2, .monitor figcaption, .side-nav button, #quit { display: flex; align-items: center; gap: 10px; }
 button, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled, select:disabled { opacity: .5; cursor: default; }
@@ -45,7 +45,7 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
 .side-nav { display: grid; gap: 6px; }
 .side-nav button, #quit { padding: 10px 14px; border: 0; border-radius: 9px; color: inherit; background: transparent; font-weight: 550; text-align: start; }
 .side-nav button:hover, #quit:hover { background: #e4def2; }
-.side-nav button[aria-current="page"], .tabs [aria-selected="true"] { background: var(--accent); color: white; }
+.side-nav button[aria-selected="true"] { background: var(--accent); color: white; }
 #quit { margin-top: auto; }
 main { max-width: 1660px; margin-left: var(--rail); padding: 26px clamp(16px, 2.1vw, 36px) 32px; }
 .masthead { margin-bottom: 23px; }
@@ -77,12 +77,8 @@ main { max-width: 1660px; margin-left: var(--rail); padding: 26px clamp(16px, 2.
 .quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .quick-actions button { display: grid; justify-items: center; gap: 6px; padding-block: 9px; }
 .tip-card p { margin-top: 10px; color: var(--muted); }
-.tabs { display: flex; padding: 4px; gap: 4px; margin-bottom: 16px; border-radius: 10px; background: #eeebf6; }
-.tabs button { justify-content: center; flex: 1; padding: 9px 4px; background: transparent; color: inherit; border-radius: 7px; border: 0; }
-.tabs button:hover:not([aria-selected="true"]) { background: #e4def2; }
 .settings-panel { display: grid; gap: 14px; }
 .settings-panel:focus-visible { outline-offset: 3px; }
-.settings-group { scroll-margin-top: 14px; }
 .settings-group h2 .icon { color: #574771; }
 .detail {
   display: block;
@@ -297,7 +293,6 @@ h2 + .detail, .connection-title + .detail { margin-top: 6px; }
   .brand strong { display: none; }
   .side-nav button, #quit { flex-direction: column; gap: 3px; padding: 8px 2px; font-size: 12px; }
   .layout { grid-template-columns: minmax(0, 1.45fr) minmax(202px, 1fr); gap: 12px; }
-  .tabs button { gap: 3px; }
 }
 @media (max-width: 700px) {
   .layout { display: flex; flex-direction: column; }

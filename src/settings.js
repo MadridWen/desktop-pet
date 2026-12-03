@@ -41,40 +41,18 @@ let latest;
 let importing = false;
 let feedbackTimer;
 
-const tabs = [...document.querySelectorAll('[role="tab"]')];
+const tabs = [...document.querySelectorAll('.side-nav [role="tab"]')];
 
-const shortcuts = [...document.querySelectorAll('.side-nav button')];
-
-function selectTab(activeTab, shortcut = shortcuts.find(button => button.dataset.tab === activeTab.id)) {
+function selectTab(activeTab) {
   for (const tab of tabs) {
     const selected = tab === activeTab;
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex = selected ? 0 : -1;
     get(tab.getAttribute('aria-controls')).hidden = !selected;
   }
-  for (const button of shortcuts) {
-    if (button === shortcut) button.setAttribute('aria-current', 'page');
-    else button.removeAttribute('aria-current');
-  }
   activeTab.focus({ preventScroll: true });
   window.scrollTo(0, 0);
   report('');
-}
-
-for (const button of shortcuts) {
-  button.addEventListener('click', () => {
-    selectTab(get(button.dataset.tab), button);
-    if (button.dataset.target === 'sheet-group') {
-      sheetMode.checked = true;
-      updateImportMode();
-    }
-    if (button.dataset.target) {
-      const group = get(button.dataset.target);
-      group.tabIndex = -1;
-      group.focus({ preventScroll: true });
-      group.scrollIntoView({ block: 'start' });
-    }
-  });
 }
 
 tabs.forEach((tab, index) => {
@@ -82,8 +60,8 @@ tabs.forEach((tab, index) => {
   tab.addEventListener('keydown', (event) => {
     let next;
     switch (event.key) {
-      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-      case 'ArrowRight': next = (index + 1) % tabs.length; break;
+      case 'ArrowUp': next = (index + tabs.length - 1) % tabs.length; break;
+      case 'ArrowDown': next = (index + 1) % tabs.length; break;
       case 'Home': next = 0; break;
       case 'End': next = tabs.length - 1; break;
       default: return;
@@ -221,16 +199,35 @@ for (const [part, label] of labels) {
   get(part === 'keyboard' || part === 'mouse' ? 'device-parts' : 'character-parts').append(row);
 }
 
-const calibrationPart = get('calibration-part');
 get('placement-open').addEventListener('click', () => editAppearance(async () => {
   const result = await openPlacementEditor(api, latest);
   if (result.saved) report('已保存部件位置。');
   return result;
 }));
-get('calibration-open').addEventListener('click', () => {
-  const part = calibrationPart.value;
-  editAppearance(() => openCalibrationEditor(part, partGuides[part].label, latest));
-});
+
+function bindCalibration(group, parts, emptyLabel) {
+  const select = get(group + '-calibration-part');
+  const button = get(group + '-calibration-open');
+  button.addEventListener('click', () => {
+    const part = select.value;
+    editAppearance(() => openCalibrationEditor(part, partGuides[part].label, latest));
+  });
+  return () => {
+    const available = parts.filter(part => calibrationLabels[part] && latest.custom.includes(part));
+    if (select.dataset.parts !== available.join(',')) {
+      const selected = select.value;
+      select.replaceChildren(...(available.length
+        ? available.map(part => new Option(partGuides[part].label, part))
+        : [new Option(emptyLabel, '')]));
+      if (available.includes(selected)) select.value = selected;
+      select.dataset.parts = available.join(',');
+    }
+    select.disabled = button.disabled = importing || !available.length;
+  };
+}
+
+const renderCharacterCalibration = bindCalibration('character', petPlacement.characterParts, '请先导入身体或手臂');
+const renderDeviceCalibration = bindCalibration('device', petPlacement.deviceParts, '请先导入键盘或鼠标');
 
 function renderParts() {
   get('quit').disabled = importing;
@@ -244,16 +241,8 @@ function renderParts() {
     get(id).disabled = !latest || importing;
   }
   if (!latest) return;
-  const available = Object.keys(calibrationLabels).filter(part => latest.custom.includes(part));
-  if (calibrationPart.dataset.parts !== available.join(',')) {
-    const selected = calibrationPart.value;
-    calibrationPart.replaceChildren(...(available.length
-      ? available.map(part => new Option(partGuides[part].label, part))
-      : [new Option('请先导入身体、手臂或键鼠', '')]));
-    if (available.includes(selected)) calibrationPart.value = selected;
-    calibrationPart.dataset.parts = available.join(',');
-  }
-  calibrationPart.disabled = get('calibration-open').disabled = importing || !available.length;
+  renderCharacterCalibration();
+  renderDeviceCalibration();
   const butterfly = latest.characterPreset === 'red-butterfly';
   for (const [part, row] of rows) {
     const name = imagePart(part);

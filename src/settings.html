@@ -36,7 +36,6 @@
       <symbol id="i-pet" viewBox="0 0 24 24"><path d="M6 11 4 4l6 3a9 9 0 0 1 4 0l6-3-2 7a7 7 0 1 1-12 0Z"/><path d="M9 13h.1m5.8 0h.1m-4 3q1 1 2 0"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></symbol>
       <symbol id="i-shirt" viewBox="0 0 24 24"><path d="m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3q-4 4-8 0Z"/></symbol>
-      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></symbol>
       <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 10h1m3 0h1m3 0h1m3 0h.1M7 14h10"/></symbol>
       <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 3v7M6 11h12"/></symbol>
       <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H5v16h5m-1-8h11m-4-4 4 4-4 4"/></symbol>
@@ -50,13 +49,12 @@
   </svg>
   <aside class="sidebar">
     <div class="brand"><img src="../assets/icon.png" width="38" height="38" alt=""><strong>花影桌宠</strong></div>
-    <nav class="side-nav" aria-label="桌宠导航">
-        <button type="button" data-tab="desktop-tab" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>设置</button>
-        <button type="button" data-tab="appearance-tab" data-target="outfit-group"><svg class="icon" aria-hidden="true"><use href="#i-shirt"></use></svg>角色造型</button>
-        <button type="button" data-tab="appearance-tab" data-target="sheet-group"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>长图导入</button>
-        <button type="button" data-tab="appearance-tab" data-target="device-group"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"></use></svg>键鼠素材</button>
-        <button type="button" data-tab="input-tab"><svg class="icon" aria-hidden="true"><use href="#i-mouse"></use></svg>输入联动</button>
-    </nav>
+    <div class="side-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+      <button id="desktop-tab" type="button" role="tab" aria-selected="true" aria-controls="desktop-panel"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>通用设置</button>
+      <button id="appearance-tab" type="button" role="tab" aria-selected="false" aria-controls="appearance-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-shirt"></use></svg>桌宠外观</button>
+      <button id="device-tab" type="button" role="tab" aria-selected="false" aria-controls="device-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"></use></svg>键鼠外观</button>
+      <button id="input-tab" type="button" role="tab" aria-selected="false" aria-controls="input-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-mouse"></use></svg>输入联动</button>
+    </div>
     <button id="quit" type="button" class="quiet"><svg class="icon" aria-hidden="true"><use href="#i-exit"></use></svg>退出应用</button>
   </aside>
   <main>
@@ -66,12 +64,6 @@
     </header>
     <div class="layout">
       <div class="configuration">
-        <div class="tabs" role="tablist" aria-label="设置分类">
-          <button id="desktop-tab" type="button" role="tab" aria-selected="true" aria-controls="desktop-panel"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>通用</button>
-          <button id="appearance-tab" type="button" role="tab" aria-selected="false" aria-controls="appearance-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-shirt"></use></svg>外观</button>
-          <button id="input-tab" type="button" role="tab" aria-selected="false" aria-controls="input-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-mouse"></use></svg>输入联动</button>
-        </div>
-
         <section class="settings-panel" id="desktop-panel" role="tabpanel" aria-labelledby="desktop-tab" tabindex="0">
           <div class="settings-group">
             <h2><svg class="icon" aria-hidden="true"><use href="#i-power"></use></svg>应用设置</h2>
@@ -113,7 +105,7 @@
         </section>
 
         <section class="settings-panel" id="appearance-panel" role="tabpanel" aria-labelledby="appearance-tab" tabindex="0" hidden>
-          <div class="settings-group" id="outfit-group">
+          <div class="settings-group">
             <h2>角色造型</h2>
             <div class="appearance-selector">
               <label for="outfit">当前造型</label>
@@ -131,7 +123,7 @@
             </div>
             <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
           </div>
-          <div class="settings-group" id="sheet-group">
+          <div class="settings-group">
             <h2>角色素材</h2>
             <div class="appearance-selector">
               <label for="character-preset">角色套装</label>
@@ -163,7 +155,18 @@
               <ul class="parts" id="character-parts"></ul>
             </div>
           </div>
-          <div class="settings-group" id="device-group">
+          <div class="settings-group">
+            <h2>素材校准</h2>
+            <div class="calibration-select">
+              <label for="character-calibration-part">自定义素材</label>
+              <select id="character-calibration-part" disabled></select>
+              <button id="character-calibration-open" class="outlined" type="button" disabled>校准定位点</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-panel" id="device-panel" role="tabpanel" aria-labelledby="device-tab" tabindex="0" hidden>
+          <div class="settings-group">
             <h2>键鼠素材</h2>
             <div class="appearance-selector">
               <label for="keyboard-layout">键盘布局</label>
@@ -178,9 +181,9 @@
           <div class="settings-group">
             <h2>素材校准</h2>
             <div class="calibration-select">
-              <label for="calibration-part">自定义素材</label>
-              <select id="calibration-part" disabled></select>
-              <button id="calibration-open" class="outlined" type="button" disabled>校准定位点</button>
+              <label for="device-calibration-part">自定义素材</label>
+              <select id="device-calibration-part" disabled></select>
+              <button id="device-calibration-open" class="outlined" type="button" disabled>校准定位点</button>
             </div>
           </div>
         </section>

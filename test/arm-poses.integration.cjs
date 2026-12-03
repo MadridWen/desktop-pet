@@ -68,6 +68,8 @@ async function measurePoses() {
     const reaches = [left, right].map(hand => distance(hand.shoulder(), hand.finger()));
     const palms = [left, right].map(hand => distance(hand.cuff(), hand.finger()));
     const restDepthDifference = Math.abs(left.finger().y - right.finger().y);
+    const restingOnKeys = [left, right].every(hand => hits(hand.finger(), '.keyboard'));
+    const restingInward = left.finger().x < left.cuff().x && right.finger().x > right.cuff().x;
     const typingShoulder = shoulderOnBody(right);
     const keyHits = [];
     for (const [hand, key] of [[left, 9], [right, 13], [left, 41]]) {
@@ -90,7 +92,7 @@ async function measurePoses() {
         sleeveDrop: left.cuff().y - left.shoulder().y
       };
     });
-    results.push({ layout, reaches, restDepthDifference, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords });
+    results.push({ layout, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords });
   }
   scene.destroy();
   return results;
@@ -105,9 +107,10 @@ async function run() {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
   const results = await win.webContents.executeJavaScript(`(${measurePoses})()`);
-  for (const { layout, reaches, restDepthDifference, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords } of results) {
+  for (const { layout, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords } of results) {
     assert.ok(Math.max(...reaches) < 1.05 * Math.min(...reaches), `${layout}: unbalanced resting reach ${reaches}`);
     assert.ok(restDepthDifference < 1, `${layout}: the resting hands should land at the same depth`);
+    assert.ok(restingOnKeys && restingInward, `${layout}: the resting fingers should angle inward over the keyboard`);
     assert.ok(shoulderTravel < 5, `${layout}: the mouse shoulder shifted ${shoulderTravel}px away from the typing shoulder`);
     assert.deepEqual(keyHits, [true, true, true], `${layout}: fingers should meet F, J and Esc`);
     assert.ok(farSleeve < 1.2, `${layout}: reaching Esc stretched the sleeve to ${farSleeve} times its painted span`);

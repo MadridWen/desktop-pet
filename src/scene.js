@@ -121,9 +121,8 @@ function createScene(container, previewMaxScale, imageUrl) {
   // Relax each hand over its own shoulder's side of the keyboard between presses.
   function restPoint(side, sleevePart) {
     const row = keyPoint(keys.get(9)).y;
-    if (sleevePart) return { x: centerX + side * 30, y: row - 2, contact: 0 };
-    return { x: keyboard.offsetLeft + keyboard.offsetWidth / 2 + side * 39,
-      y: row - 5, contact: 0 };
+    if (sleevePart) return { x: centerX + 3 + side * 29, y: row + 1, contact: 0 };
+    return { x: keyboard.offsetLeft + keyboard.offsetWidth / 2 - 7 + side * 34, y: row, contact: 0 };
   }
   const typingMidpoint = () => (keyPoint(keys.get(9)).x + keyPoint(keys.get(13)).x) / 2;
   let keySplit = typingMidpoint();
@@ -143,14 +142,15 @@ function createScene(container, previewMaxScale, imageUrl) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   let lean = 0, leanTarget = 0, leanTime;
-  const keyReachTime = 86;
+  const keyReachTime = 150;
   const keyHoldTime = 85;
+  const keyReturnTime = 240;
   const mouseTravelTime = 250;
   let keyTimer, idleTimer, typingFocusTimer, poseFrame, activeKey, activeHand, mouseTravel;
   let sceneActive = false;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
-  let lookTime;
+  let lookTime, slowLook = false;
   let lookFocus, lastTypingAt = -Infinity, pointerLook = origin;
   let lookTargetX = 0, lookTargetY = 0, nodTarget = 0;
   let eyeX = 0, eyeY = 0, headX = 0, headY = 0, nod = 0, charmAngle = 0, charmVelocity = 0;
@@ -160,13 +160,14 @@ function createScene(container, previewMaxScale, imageUrl) {
     lookTargetX = x;
     lookTargetY = y;
     nodTarget = depth;
+    slowLook = lookFocus === 'keyboard';
     lookTime ??= performance.now();
     requestPoseFrame();
   }
 
   function restLook() {
-    lookFocus = null;
     lookAt(0, 0);
+    lookFocus = null;
   }
 
   function lookAtKeyboard(point, now) {
@@ -176,13 +177,13 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Hold a downward glance through a burst of typing, independently of key highlights.
     typingFocusTimer = setTimeout(() => {
       if (lookFocus === 'keyboard') restLook();
-    }, 520);
-    if (!point) return lookAt(0, .68, .7);
+    }, 660);
+    if (!point) return lookAt(0, .65, .54);
     const offset = offsetFor('keyboard-' + keyboardLayout);
     const headOffset = offsetFor('head');
-    const x = (point.x + offset.x - centerX - headOffset.x) / 164;
-    const row = (point.y - leftHand.rest.y + offset.y - headOffset.y) / 108;
-    lookAt(Math.max(-.65, Math.min(.65, x)), Math.max(.42, Math.min(.9, .68 + row)), .7);
+    const x = (point.x + offset.x - centerX - headOffset.x) / 250;
+    const row = (point.y - leftHand.rest.y + offset.y - headOffset.y) / 220;
+    lookAt(Math.max(-.34, Math.min(.34, x)), Math.max(.53, Math.min(.77, .65 + row)), .54);
   }
 
   function followPointer(x, y) {
@@ -204,8 +205,8 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (lookTime == null) return;
     const delta = Math.max(0, Math.min(now - lookTime, 40)) / 1000;
     lookTime = now;
-    const eyeFollow = 1 - Math.exp(-delta / .042);
-    const headFollow = 1 - Math.exp(-delta / .106);
+    const eyeFollow = 1 - Math.exp(-delta / (slowLook ? .082 : .042));
+    const headFollow = 1 - Math.exp(-delta / (slowLook ? .18 : .106));
     eyeX += (lookTargetX - eyeX) * eyeFollow;
     eyeY += (lookTargetY - eyeY) * eyeFollow;
 
@@ -266,7 +267,12 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Turn the palm toward the key so a sideways reach can bend at the elbow.
     const wristTurn = arm.sleevePart ? Math.max(-.9, Math.min(1.1, (direction - palm) * .9))
       : Math.max(-.42, Math.min(.42, turn * .6));
-    return { rig, reachX, reachY, targetX, targetY, palm, heading: palm + wristTurn };
+    const reachHeading = palm + wristTurn;
+    // On the keyboard, angle the resting fingers slightly inward. The wrist
+    // unrolls toward the active key as the hand reaches it.
+    const restHeading = Math.PI / 2 - arm.bendSide * .18;
+    const heading = arm === mouseHand ? reachHeading : restHeading + (reachHeading - restHeading) * contact;
+    return { rig, reachX, reachY, targetX, targetY, palm, heading };
   }
 
   function placeArm(arm, target, heading = target.heading) {
@@ -388,7 +394,7 @@ function createScene(container, previewMaxScale, imageUrl) {
         (right.x + keyOffset.x - centerX) * right.contact) / keyWeight;
       const press = clickClasses.some(name => scene.classList.contains(name)) ? .28 : 0;
       const mouseLean = (gripX - centerX) * .021 + mouseX * .12 - press;
-      const degrees = Math.max(-3.6, Math.min(3.6, keyReach * .026 * (1 - p) + mouseLean * p));
+      const degrees = Math.max(-3.6, Math.min(3.6, keyReach * .018 * (1 - p) + mouseLean * p));
       leanTarget = degrees * Math.PI / 180;
       if (Math.abs(leanTarget - lean) > .00003) {
         leanTime ??= performance.now();
@@ -422,7 +428,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (lookTime != null) requestPoseFrame();
     if (leanTime != null) {
       const dt = Math.min(48, Math.max(0, now - leanTime));
-      lean += (leanTarget - lean) * (1 - Math.exp(-dt / 95));
+      lean += (leanTarget - lean) * (1 - Math.exp(-dt / (150 - mouseProgress * 55)));
       leanTime = now;
       if (Math.abs(leanTarget - lean) < .00003) { lean = leanTarget; leanTime = null; }
       scene.style.setProperty('--torso-lean', lean + 'rad');
@@ -458,7 +464,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     }
     hand.motion = {
       from: hand.point, to: point, start: performance.now(), duration,
-      lift: Math.min(6, distance * .12 + 2 * point.contact)
+      lift: Math.min(4, distance * .08 + 1.5 * point.contact)
     };
     requestPoseFrame();
   }
@@ -507,7 +513,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     // An unclassified or anonymized press never points at the physical key.
     const point = target ?? { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
     activeHand = !key || mouseEngaged || point.x >= keySplit ? leftHand : rightHand;
-    if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
+    if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, keyReturnTime);
     const hand = activeHand;
     moveTypingHand(hand, { ...point, contact: 1 }, keyReachTime);
 
@@ -515,7 +521,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const reachTime = hand === rightHand ? Math.max(keyReachTime, mouseProgress * mouseTravelTime) : keyReachTime;
     keyTimer = setTimeout(() => {
       clearKey();
-      moveTypingHand(hand, hand.rest, 125);
+      moveTypingHand(hand, hand.rest, keyReturnTime);
       poseHands();
     }, reachTime + keyHoldTime);
   }
@@ -612,6 +618,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       }
     } else {
       lookFocus = lookTime = null;
+      slowLook = false;
       lookTargetX = lookTargetY = nodTarget = eyeX = eyeY = headX = headY = nod = charmAngle = charmVelocity = 0;
       for (const property of ['transform', '--gaze-x', '--gaze-y', '--gaze-visibility', '--charm-angle']) {
         headFrame.style.removeProperty(property);

@@ -55,6 +55,25 @@ async function run() {
   await until('the settings switch', () => ui('!' + toggle + '.disabled && ' + toggle + '.checked'));
   const before = await state();
 
+  assert.deepEqual(await ui(`[...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)`),
+    ['通用设置', '桌宠外观', '键鼠外观', '输入联动']);
+  const visiblePanels = () => ui(`[...document.querySelectorAll('[role="tabpanel"]:not([hidden])')].map(panel => panel.id)`);
+  const pressTabKey = key => ui(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)} }))`);
+  assert.deepEqual(await visiblePanels(), ['desktop-panel']);
+  await ui(`document.querySelector('.side-nav #appearance-tab').click()`);
+  assert.deepEqual(await visiblePanels(), ['appearance-panel']);
+  assert.equal(await ui(`document.querySelector('#sheet-import').checkVisibility()`), true);
+  assert.equal(await ui(`document.querySelector('#keyboard-layout').checkVisibility()`), false);
+  assert.equal(await ui(`document.querySelector('#character-calibration-part').disabled`), true);
+  await pressTabKey('ArrowDown');
+  assert.deepEqual(await visiblePanels(), ['device-panel']);
+  assert.equal(await ui(`document.querySelector('#device-calibration-part').value`), 'mouse');
+  assert.equal(await ui(`document.querySelector('#keyboard-layout').checkVisibility()`), true);
+  await pressTabKey('End');
+  assert.deepEqual(await visiblePanels(), ['input-panel']);
+  await pressTabKey('Home');
+  assert.deepEqual(await visiblePanels(), ['desktop-panel']);
+
   fs.mkdirSync(config + '.tmp');
   try {
     await ui(toggle + '.click()');
