@@ -9,7 +9,7 @@
   width: 25px;
   height: 13px;
   overflow: hidden;
-  opacity: calc(var(--gaze-visibility, 0) * max(0, 1 - var(--eye-closure) * 1.6));
+  opacity: calc(var(--gaze-visibility, 0) * max(0, 1 - max(var(--eye-closure), var(--doze-closure)) * 1.6));
 }
 .gaze-eye > span {
   position: absolute;

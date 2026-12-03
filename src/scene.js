@@ -138,28 +138,66 @@ function createScene(container, previewMaxScale, imageUrl) {
   const keyReachTime = 86;
   const keyHoldTime = 85;
   const mouseTravelTime = 250;
-  let keyTimer, idleTimer, poseFrame, activeKey, activeHand, mouseTravel;
+  let keyTimer, idleTimer, typingFocusTimer, poseFrame, activeKey, activeHand, mouseTravel;
   let sceneActive = false;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
   let lookTime;
-  let lookTargetX = 0, lookTargetY = 0;
-  let eyeX = 0, eyeY = 0, headX = 0, headY = 0, charmAngle = 0, charmVelocity = 0;
+  let lookFocus, lastTypingAt = -Infinity, pointerLook = origin;
+  let lookTargetX = 0, lookTargetY = 0, nodTarget = 0;
+  let eyeX = 0, eyeY = 0, headX = 0, headY = 0, nod = 0, charmAngle = 0, charmVelocity = 0;
 
-  function lookAt(x, y) {
-    if (reducedMotion.matches || (lookTargetX === x && lookTargetY === y)) return;
+  function lookAt(x, y, depth = 0) {
+    if (reducedMotion.matches || (lookTargetX === x && lookTargetY === y && nodTarget === depth)) return;
     lookTargetX = x;
     lookTargetY = y;
+    nodTarget = depth;
     lookTime ??= performance.now();
     requestPoseFrame();
   }
 
+  function restLook() {
+    lookFocus = null;
+    lookAt(0, 0);
+  }
+
+  function lookAtKeyboard(point, now) {
+    lookFocus = 'keyboard';
+    lastTypingAt = now;
+    clearTimeout(typingFocusTimer);
+    // Hold a downward glance through a burst of typing, independently of key highlights.
+    typingFocusTimer = setTimeout(() => {
+      if (lookFocus === 'keyboard') restLook();
+    }, 520);
+    if (!point) return lookAt(0, .68, .7);
+    const offset = offsetFor('keyboard-' + keyboardLayout);
+    const headOffset = offsetFor('head');
+    const x = (point.x + offset.x - centerX - headOffset.x) / 164;
+    const row = (point.y - leftHand.rest.y + offset.y - headOffset.y) / 108;
+    lookAt(Math.max(-.65, Math.min(.65, x)), Math.max(.42, Math.min(.9, .68 + row)), .7);
+  }
+
+  function followPointer(x, y) {
+    const distance = Math.hypot(x, y);
+    // Near the face, let the gaze settle instead of tracking tiny cursor movements.
+    const strength = Math.max(0, Math.min(1, (distance - .05) / .95));
+    pointerLook = strength ? { x: x * strength / distance, y: y * strength / distance } : origin;
+    lookFocus = 'pointer';
+  }
+
+  function updatePointerLook() {
+    if (lookFocus !== 'pointer') return;
+    const click = clickClasses.some(name => scene.classList.contains(name)) ? .36 : 0;
+    const scroll = Number(scene.classList.contains('scroll-down')) - Number(scene.classList.contains('scroll-up'));
+    lookAt(pointerLook.x, pointerLook.y, click + scroll * .3);
+  }
+
   function advanceLook(now) {
     if (lookTime == null) return;
-    const delta = Math.max(0, Math.min(now - lookTime, 32)) / 1000;
+    const delta = Math.max(0, Math.min(now - lookTime, 40)) / 1000;
     lookTime = now;
-    const eyeFollow = 1 - Math.exp(-delta / .036);
-    const headFollow = 1 - Math.exp(-delta / .12);
+    const eyeFollow = 1 - Math.exp(-delta / .042);
+    const headFollow = 1 - Math.exp(-delta / .106);
     eyeX += (lookTargetX - eyeX) * eyeFollow;
     eyeY += (lookTargetY - eyeY) * eyeFollow;
 
@@ -168,23 +206,26 @@ function createScene(container, previewMaxScale, imageUrl) {
     const stepY = (eyeY - headY) * headFollow;
     headX += stepX;
     headY += stepY;
+    nod += (nodTarget - nod) * headFollow;
     charmVelocity += (-105 * charmAngle - 10 * charmVelocity) * delta;
     charmAngle += charmVelocity * delta - 29 * stepX - 5 * stepY;
 
-    if (Math.hypot(headX - lookTargetX, headY - lookTargetY, eyeX - lookTargetX, eyeY - lookTargetY) < .002 &&
+    if (Math.hypot(headX - lookTargetX, headY - lookTargetY, eyeX - lookTargetX, eyeY - lookTargetY, nod - nodTarget) < .002 &&
         Math.abs(charmAngle) < .08 && Math.abs(charmVelocity) < .4) {
       headX = eyeX = lookTargetX;
       headY = eyeY = lookTargetY;
+      nod = nodTarget;
       charmAngle = charmVelocity = 0;
       lookTime = null;
     }
-    scene.style.setProperty('--gaze-x', `${eyeX * 2}px`);
-    scene.style.setProperty('--gaze-y', `${eyeY * .8}px`);
-    scene.style.setProperty('--gaze-visibility', Math.min(1, Math.hypot(eyeX, eyeY) * 8));
-    scene.style.setProperty('--look-x', `${headX * 2.8}px`);
-    scene.style.setProperty('--look-y', `${headY * 1.6}px`);
-    scene.style.setProperty('--look-angle', `${headX * 1.8}deg`);
-    scene.style.setProperty('--charm-angle', `${Math.max(-16, Math.min(16, charmAngle))}deg`);
+    const pitch = headY * .7 + nod;
+    // Foreshorten the flat sprite slightly around the neck as the face turns or dips.
+    headFrame.style.transform = `translate(${headX * 1.6}px, ${pitch * 2.1}px) rotate(${headX * 2.5}deg) ` +
+      `scale(${1 - Math.abs(headX) * .018}, ${1 - pitch * .014})`;
+    headFrame.style.setProperty('--gaze-x', `${eyeX * 2.3}px`);
+    headFrame.style.setProperty('--gaze-y', `${eyeY * 1.05}px`);
+    headFrame.style.setProperty('--gaze-visibility', Math.min(1, Math.hypot(eyeX, eyeY) * 4));
+    headFrame.style.setProperty('--charm-angle', `${Math.max(-16, Math.min(16, charmAngle))}deg`);
   }
 
   function handTarget(arm, x, y, contact) {
@@ -388,17 +429,13 @@ function createScene(container, previewMaxScale, imageUrl) {
     poseHands();
   }
 
-  function tapKeyboard(key, followKey) {
+  function tapKeyboard(key, target) {
     const previousHand = activeHand;
     clearKey();
     activeKey = key;
     key?.classList.add('is-pressed');
     // An unclassified or anonymized press never points at the physical key.
-    const point = key ? keyPoint(key) : { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
-    if (followKey) {
-      const targetX = point.x + offsetFor('keyboard-' + keyboardLayout).x;
-      lookAt(key ? Math.max(-.72, Math.min(.72, (targetX - centerX) / 148)) : 0, .72);
-    }
+    const point = target ?? { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
     activeHand = !key || mouseEngaged || point.x >= (leftHand.rest.x + rightHand.rest.x) / 2 ? leftHand : rightHand;
     if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, 125);
     const hand = activeHand;
@@ -408,18 +445,23 @@ function createScene(container, previewMaxScale, imageUrl) {
     const reachTime = hand === rightHand ? Math.max(keyReachTime, mouseProgress * mouseTravelTime) : keyReachTime;
     keyTimer = setTimeout(() => {
       clearKey();
-      if (!mouseEngaged) lookAt(0, 0);
       moveTypingHand(hand, hand.rest, 125);
       poseHands();
     }, reachTime + keyHoldTime);
+  }
+
+  function clearMousePulse(className) {
+    clearTimeout(mousePulses.get(className));
+    mousePulses.delete(className);
+    scene.classList.remove(className);
   }
 
   function pulseMouse(className, duration) {
     clearTimeout(mousePulses.get(className));
     scene.classList.add(className);
     mousePulses.set(className, setTimeout(() => {
-      scene.classList.remove(className);
-      mousePulses.delete(className);
+      clearMousePulse(className);
+      updatePointerLook();
       if (sceneActive) poseHands();
     }, duration));
   }
@@ -434,68 +476,85 @@ function createScene(container, previewMaxScale, imageUrl) {
     }
   }
 
-  function animate({ key, typing, clicks, scroll, moved, x, y, gazeX = x, gazeY = y }) {
-    if (!sceneActive || scene.classList.contains('covering-eyes')) return;
+  function animate({ key, typing, clicks, scroll, moved, x = 0, y = 0, gazeX = x, gazeY = y }) {
+    if (!sceneActive || scene.classList.contains('covering-eyes') || scene.classList.contains('dozing')) return;
     lastInteraction = performance.now();
     if (!restTimer) {
       scene.classList.add('interacting');
       restTimer = setTimeout(settleBreathing, 650);
     }
     const pointerUsed = moved || clicks || scroll;
+    const keycap = typing ? null : keys.get(key);
+    const visibleKey = keycap?.offsetWidth ? keycap : null;
+    const point = visibleKey ? keyPoint(visibleKey) : null;
+    if ((key || typing) && !clicks && !scroll) lookAtKeyboard(point, lastInteraction);
+
     if (pointerUsed) {
+      // A click or scroll takes focus immediately. Incidental motion during typing waits for a pause.
+      if (clicks || scroll || lastInteraction - lastTypingAt >= 160) followPointer(gazeX, gazeY);
       mouseX = x * 4.5;
       mouseY = y * 2.5;
-      lookAt(gazeX, gazeY);
       scene.style.setProperty('--mouse-x', mouseX + 'px');
       scene.style.setProperty('--mouse-y', mouseY + 'px');
       setMouseEngaged(true);
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
         setMouseEngaged(false);
-        lookAt(0, 0);
+        if (lookFocus === 'pointer') restLook();
       }, 720);
     } else if (key || typing) {
       clearTimeout(idleTimer);
       setMouseEngaged(false);
     }
 
-    const keycap = keys.get(key);
-    if (typing) tapKeyboard(null, !pointerUsed);
-    else if (keycap?.offsetWidth) tapKeyboard(keycap, !pointerUsed);
-    else if (key && !pointerUsed) lookAt(0, 0);
+    if (typing || visibleKey) tapKeyboard(visibleKey, point);
     const mousePulseDuration = mouseProgress < .55 ? 360 : 145;
     clickClasses.forEach((name, index) => {
       if (clicks & (1 << index)) pulseMouse(name, mousePulseDuration);
     });
+    if (scroll === 1) clearMousePulse('scroll-down');
+    if (scroll === 2) clearMousePulse('scroll-up');
     if (scroll & 1) pulseMouse('scroll-up', 130);
     if (scroll & 2) pulseMouse('scroll-down', 130);
+    updatePointerLook();
     poseHands();
   }
 
-  function reset() {
+  function reset({ easeHead = false } = {}) {
     clearTimeout(restTimer);
     restTimer = null;
     scene.classList.remove('interacting');
     clearKey();
     clearTimeout(idleTimer);
+    clearTimeout(typingFocusTimer);
     cancelAnimationFrame(poseFrame);
     poseFrame = mouseTravel = null;
-    lookTime = leanTime = null;
+    leanTime = null;
     lean = leanTarget = 0;
     scene.style.removeProperty('--torso-lean');
-    lookTargetX = lookTargetY = eyeX = eyeY = headX = headY = charmAngle = charmVelocity = 0;
+    lastTypingAt = -Infinity;
+    pointerLook = origin;
+    if (easeHead && sceneActive && !reducedMotion.matches) {
+      restLook();
+      if (lookTime != null) {
+        lookTime = performance.now();
+        requestPoseFrame();
+      }
+    } else {
+      lookFocus = lookTime = null;
+      lookTargetX = lookTargetY = nodTarget = eyeX = eyeY = headX = headY = nod = charmAngle = charmVelocity = 0;
+      for (const property of ['transform', '--gaze-x', '--gaze-y', '--gaze-visibility', '--charm-angle']) {
+        headFrame.style.removeProperty(property);
+      }
+    }
     for (const hand of typingHands) {
       hand.motion = null;
       hand.point = hand.rest;
     }
     mouseEngaged = false;
     mouseProgress = mouseX = mouseY = 0;
-    for (const [name, timeout] of mousePulses) {
-      clearTimeout(timeout);
-      scene.classList.remove(name);
-    }
-    mousePulses.clear();
-    for (const dimension of ['look-x', 'look-y', 'look-angle', 'gaze-x', 'gaze-y', 'gaze-visibility', 'charm-angle', 'mouse-x', 'mouse-y']) {
+    for (const name of mousePulses.keys()) clearMousePulse(name);
+    for (const dimension of ['mouse-x', 'mouse-y']) {
       scene.style.removeProperty('--' + dimension);
     }
     poseHands();
@@ -609,11 +668,15 @@ function createScene(container, previewMaxScale, imageUrl) {
 
   function setCoverEyes(value) {
     if (scene.classList.contains('covering-eyes') === value) return;
-    if (value) reset();
+    if (value) reset({ easeHead: true });
     scene.classList.toggle('covering-eyes', value);
   }
 
   function setDozing(dozing) {
+    if (dozing && !scene.classList.contains('dozing')) {
+      clearTimeout(typingFocusTimer);
+      restLook();
+    }
     scene.classList.toggle('dozing', dozing);
   }
 

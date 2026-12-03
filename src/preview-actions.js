@@ -35,14 +35,16 @@ function createPreviewPlayer(container, scene, onStop) {
     if (action === 'typing') {
       const keys = [4, 13, 9, 40];
       scene.animate({ key: keys[0] });
-      keys.slice(1).forEach((key, index) => later((index + 1) * 270, () => scene.animate({ key })));
-      later(1300, stop);
+      keys.slice(1).forEach((key, index) => later((index + 1) * 185, () => scene.animate({ key })));
+      later(1500, stop);
     } else if (action === 'mouse') {
-      const pointer = { x: -.45, y: .35 };
-      scene.animate({ ...pointer, moved: true });
-      later(320, () => scene.animate({ ...pointer, clicks: 1 }));
-      later(650, () => scene.animate({ ...pointer, scroll: 1 }));
-      later(1750, stop);
+      const start = { x: -.72, y: -.28 };
+      const end = { x: .64, y: .42 };
+      scene.animate({ ...start, moved: true });
+      later(320, () => scene.animate({ ...end, moved: true }));
+      later(630, () => scene.animate({ ...end, clicks: 1 }));
+      later(910, () => scene.animate({ ...end, scroll: 1 }));
+      later(2050, stop);
     } else if (action === 'cover') {
       scene.setCoverEyes(true);
       later(1300, stop);

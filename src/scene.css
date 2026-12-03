@@ -16,9 +16,6 @@
   --character-scale: 1;
   --follow-x: 0px;
   --follow-y: 0px;
-  --look-x: 0px;
-  --look-y: 0px;
-  --look-angle: 0deg;
   --mouse-x: 0px;
   --mouse-y: 0px;
   animation: breathing 4.9s ease-in-out infinite;
@@ -74,21 +71,22 @@
   width: 200px;
   height: 224px;
   transform-origin: 50% 74%;
-  transform: translate(var(--look-x), var(--look-y)) rotate(var(--look-angle));
-  animation: look 4.6s ease-in-out infinite, blink 18s linear infinite;
-  transition: translate .23s ease-out, --doze-closure .23s ease-out;
+  animation: blink 18s linear infinite;
+  transition: translate .34s ease-out, scale .34s ease-out, --doze-closure .3s ease-out;
 }
 /* The idle breath spans just 1.35px. Subpixel steps avoid updating the entire rig every frame. */
 .scene:not(.interacting) { animation-timing-function: steps(20, end); }
 .scene.dozing { animation-duration: 7.5s; }
 .dozing .head-frame {
-  translate: 0 6px;
+  translate: 0 5px;
+  scale: 1 .976;
   --doze-closure: 1;
-  transition-duration: .85s;
+  transition-duration: .85s, .85s, .64s;
+  transition-timing-function: ease-in-out;
 }
 .head { inset: 0; width: 100%; height: 100%; object-position: center 79%; }
 .head.custom { object-position: center bottom; }
-.head-frame:has(.head.custom) { height: 172px; }
+.head-frame:has(.head.custom) { height: 172px; transform-origin: 50% 91%; }
 .eye-blink {
   bottom: 0;
   left: 50%;
@@ -343,10 +341,6 @@
 @keyframes breathing {
   0%, 100% { --breath-y: 0px; }
   46% { --breath-y: -1.35px; }
-}
-@keyframes look {
-  0%, 100% { rotate: -.2deg; }
-  50% { rotate: .3deg; }
 }
 @keyframes blink {
   0%, 14.45%, 15.78%, 36.25%, 37.58%, 65.25%, 66.58%, 84.3%, 85.63%, 100% { --eye-closure: 0; }
