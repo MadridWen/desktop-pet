@@ -78,12 +78,14 @@ async function measurePoses() {
       const capArt = idle.querySelector('.cap-art');
       const match = capArt.currentSrc === typing.querySelector('img').currentSrc &&
         getComputedStyle(capArt).display === 'block' && idle.style.clipPath === typing.style.clipPath;
+      const { c: tilt } = new DOMMatrix(getComputedStyle(typing).transform);
+      const seated = side === 'left' ? tilt > 0 : tilt < 0;
       const registration = [[10, 12], [35, 12], [10, 22]].map(([x, y]) =>
         distance(position(typing, x, y), position(idle, x, y)));
       scene.setPlacements({ [`idle-${side}-arm`]: { x: 8, y: 0 } });
       const movable = getComputedStyle(idle.parentElement).display === 'none';
       scene.setPlacements({});
-      return { preset, side, match, registration, movable };
+      return { preset, side, match, registration, movable, seated };
     }));
 
     const [left, right] = ['idle-left-arm', 'idle-right-arm'].map((part, side) => {
@@ -94,13 +96,20 @@ async function measurePoses() {
     });
     const center = position(stage.querySelector('.avatar-body'), 172, 0);
     const symmetric = Math.abs(left.x + right.x - 2 * center.x) < .1 && Math.abs(left.y - right.y) < .1;
-    const typingWrist = stage.querySelector('.keyboard-right-arm .wrist');
+    const typingArm = stage.querySelector('.keyboard-right-arm:not(.idle-right-arm)');
+    const typingWrist = typingArm.querySelector('.wrist');
+    const rightHand = landmarks('keyboard-right-hand');
     const [fingerX, fingerY] = preset === 'default' ? [85, 122] : [73, 123];
     scene.setActive(true);
     const keypad = [83, 88, 89, 95, 98].map(key => {
       scene.reset();
       scene.animate({ key });
-      return hits(position(typingWrist, fingerX, fingerY), `[data-key="${key}"].is-pressed`);
+      const landed = hits(position(typingWrist, fingerX, fingerY), `[data-key="${key}"].is-pressed`);
+      const shoulder = rightHand.shoulder(), cuff = rightHand.cuff();
+      const face = typingArm.querySelectorAll('.joint-face')[12];
+      const elbow = position(face, preset === 'default' ? 28 : 13, 46);
+      const bend = ((cuff.x - shoulder.x) * (elbow.y - shoulder.y) - (cuff.y - shoulder.y) * (elbow.x - shoulder.x)) / distance(shoulder, cuff);
+      return { key, landed, bend };
     });
     scene.setActive(false);
     restingPairs.push({ preset, symmetric, keypad });
@@ -156,26 +165,93 @@ async function measurePoses() {
     });
     results.push({ layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords });
   }
-  scene.destroy();
+  let arrowPreset;
+  window.prepareArrowPose = async (preset, layout, keyboardY) => {
+    arrowPreset = preset;
+    scene.appearance({ ...defaults, characterPreset: preset, keyboardLayout: layout, appearanceVersion: 4 + (preset === 'red-butterfly'),
+      placements: { [`keyboard-${layout}`]: { x: 0, y: keyboardY } } });
+    await loadArmImages();
+    stage.classList.add('arrow-probe');
+  };
+  window.renderArrowPose = async key => {
+    scene.reset();
+    const schedule = window.setTimeout;
+    // A reduced-motion press settles immediately. Hold it until the screenshot is taken.
+    window.setTimeout = () => 0;
+    try {
+      scene.animate({ key });
+    } finally {
+      window.setTimeout = schedule;
+    }
+    stage.querySelector('.arrow-probe-arm')?.classList.remove('arrow-probe-arm');
+    const arm = stage.querySelector('.arm:not(.pose-inactive):is([data-placement-part="keyboard-hand"], [data-placement-part="keyboard-right-hand"])');
+    arm.classList.add('arrow-probe-arm');
+    const part = arm.dataset.placementPart;
+    const hand = landmarks(part);
+    const wrist = arm.querySelector('.wrist');
+    const [tipX, tipY] = part === 'keyboard-right-hand' ? [85, 122] : [39, 123];
+    const tip = arrowPreset === 'default' ? position(wrist, tipX, tipY) : hand.finger();
+    const shoulder = hand.shoulder(), cuff = hand.cuff();
+    const sleeveDrop = cuff.y - shoulder.y;
+    const minArea = Math.min(...[...arm.querySelectorAll('.joint-face')].map(face => {
+      const { a, b, c, d } = new DOMMatrix(getComputedStyle(face).transform);
+      return a * d - b * c;
+    }));
+    const stageBox = stage.getBoundingClientRect();
+    const sleeveSample = {
+      x: Math.round(stageBox.left), y: Math.round(shoulder.y + sleeveDrop * .52),
+      width: stage.offsetWidth, height: Math.max(1, Math.round(sleeveDrop * .34))
+    };
+    const landed = hits(tip, `[data-key="${key}"].is-pressed`);
+    // Wait for the compositor to draw the isolated sleeve before sampling its pixels.
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return { minArea, sleeveDrop, sleeveSample, landed };
+  };
   return { poses: results, shoulders, restingPairs };
 }
 
+function hasVisibleSleeve(image, sample) {
+  const { width, height } = image.getSize();
+  const pixels = image.toBitmap();
+  let filledRows = 0;
+  for (let y = 0; y < height; y++) {
+    let fabric = 0;
+    for (let x = 0; x < width; x++) {
+      const i = 4 * (y * width + x);
+      if (pixels[i + 1] < 200) fabric++; // The isolated sleeve is drawn on a saturated green background.
+    }
+    if (fabric >= Math.ceil(6 * width / sample.width)) filledRows++;
+  }
+  return height > 0 && filledRows >= Math.ceil(height * .85);
+}
+
 async function run() {
-  const win = new BrowserWindow({ show: false });
+  const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   const html = `<!doctype html><link rel="stylesheet" href="scene.css"><script src="part-guides.js"></script>
     <script src="keyboard.js"></script><script src="arm-mesh.js"></script><script src="scene.js"></script>
+    <style>
+      .arrow-probe { background: #00ff00; }
+      .arrow-probe :is(.workstation > :not(.left-arm-poses, .right-arm-poses), .arm:not(.arrow-probe-arm), .wrist) { visibility: hidden; }
+    </style>
     <main id="stage" style="width:338px;height:388px"></main>`;
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
   const { poses, shoulders, restingPairs } = await win.webContents.executeJavaScript(`(${measurePoses})()`);
-  for (const { preset, side, match, registration, movable } of shoulders) {
+  for (const { preset, side, match, registration, movable, seated } of shoulders) {
     assert.ok(match && Math.max(...registration) < .1, `${preset}: the ${side} sleeve should use the same shoulder at rest and while typing (${registration})`);
+    assert.ok(seated, `${preset}: the ${side} sleeve should tuck inward at the shoulder`);
     assert.ok(movable, `${preset}: moving the ${side} idle arm should let it use its own sleeve`);
   }
   for (const { preset, symmetric, keypad } of restingPairs) {
     assert.ok(symmetric, `${preset}: idle fingertips should rest symmetrically about the torso`);
-    assert.ok(keypad.every(Boolean), `${preset}: the right fingertip should land on the number pad (${keypad})`);
+    for (const { key, landed, bend } of keypad) {
+      assert.ok(landed, `${preset}: the right fingertip should land on keypad ${key}`);
+      if (key === 89 || key === 98) {
+        assert.ok(bend >= 9, `${preset}: the elbow should bend outward on close keypad ${key} (${bend}px)`);
+      }
+    }
   }
   for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords } of poses) {
     assert.ok(idleOnKeys, `${layout}: the new idle artwork should rest on the keys`);
@@ -193,7 +269,22 @@ async function run() {
     assert.ok(gripElbowSides.every(side => side > 0), `${layout}: the gripping elbow should bend outward across mouse travel (${gripElbowSides})`);
     assert.ok(Math.max(...palms) < 1.1 * Math.min(...palms), `${layout}: unbalanced cuff-to-fingertip spans ${palms}`);
   }
-  console.log('PASS fitted idle and active shoulders for both presets, Red Butterfly key contact and mouse grip on both layouts');
+  for (const preset of ['default', 'red-butterfly']) {
+    for (const layout of ['full', 'tkl']) {
+      for (const [keyboardY, minDrop] of [[0, 50], [-48, 44]]) {
+        await win.webContents.executeJavaScript(`prepareArrowPose(${JSON.stringify(preset)}, ${JSON.stringify(layout)}, ${keyboardY})`);
+        for (const key of [79, 80, 81, 82]) {
+          const { minArea, sleeveDrop, sleeveSample, landed } = await win.webContents.executeJavaScript(`renderArrowPose(${key})`);
+          const label = `${preset} ${layout} arrow ${key} at keyboard offset ${keyboardY}`;
+          assert.ok(landed, `${label}: the fingertip must meet the highlighted key`);
+          assert.ok(minArea > .15 && sleeveDrop >= minDrop, `${label}: the short reach collapsed the sleeve (${minArea}, ${sleeveDrop}px)`);
+          const raster = await win.webContents.capturePage(sleeveSample);
+          assert.ok(hasVisibleSleeve(raster, sleeveSample), `${label}: painted fabric must still connect the shoulder to the cuff`);
+        }
+      }
+    }
+  }
+  console.log('PASS fitted shoulders, key contact, mouse grip and visible arrow-key sleeves on both layouts');
 }
 
 app.whenReady().then(run).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });
