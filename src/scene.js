@@ -152,7 +152,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       image.hidden = !image.naturalWidth;
       poseHands();
     });
-    return { element, image, section: image.parentElement };
+    return { part, typingPart: arm.element.dataset.placementPart, element, image, section: image.parentElement };
   });
   // The grip anchor is midway between the two finger pads, on either side of the wheel.
   const mouseHand = armAt('.mouse-arm', 1,
@@ -170,6 +170,8 @@ function createScene(container, previewMaxScale, imageUrl) {
   let sceneActive = false, placementPose;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
   let figureScale = 1, previewScale = 1, version;
+  let typingSpeed = 100;
+  const typingDuration = duration => duration * 100 / typingSpeed;
   let lookTime, slowLook = false;
   let lookFocus, lastTypingAt = -Infinity, pointerLook = origin;
   let lookTargetX = 0, lookTargetY = 0, nodTarget = 0;
@@ -197,7 +199,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Hold a downward glance through a burst of typing, independently of key highlights.
     typingFocusTimer = setTimeout(() => {
       if (lookFocus === 'keyboard') restLook();
-    }, 660);
+    }, typingDuration(660));
     if (!point) return lookAt(0, .65, .54);
     const offset = offsetFor('keyboard-' + keyboardLayout);
     const headOffset = offsetFor('head');
@@ -225,8 +227,8 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (lookTime == null) return;
     const delta = Math.max(0, Math.min(now - lookTime, 40)) / 1000;
     lookTime = now;
-    const eyeFollow = 1 - Math.exp(-delta / (slowLook ? .082 : .042));
-    const headFollow = 1 - Math.exp(-delta / (slowLook ? .18 : .106));
+    const eyeFollow = 1 - Math.exp(-delta / (slowLook ? typingDuration(.082) : .042));
+    const headFollow = 1 - Math.exp(-delta / (slowLook ? typingDuration(.18) : .106));
     eyeX += (lookTargetX - eyeX) * eyeFollow;
     eyeY += (lookTargetY - eyeY) * eyeFollow;
 
@@ -365,8 +367,9 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Draw the authored pose as one piece, registering its shoulder and fingertips
     // to the same points the keyboard arm uses during the handoff.
     const { tipX, tipY } = arm.imported;
+    const restDepth = idle.bundled ? 6 * opacity : 0;
     const matrix = sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY,
-      arm.mount[4], arm.mount[5], target.targetX, target.targetY);
+      arm.mount[4], arm.mount[5], target.targetX, target.targetY - restDepth);
     idle.section.style.transform = `translateY(var(--breath-y)) matrix(${matrix})`;
   }
 
@@ -471,7 +474,8 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (lookTime != null) requestPoseFrame();
     if (leanTime != null) {
       const dt = Math.min(48, Math.max(0, now - leanTime));
-      lean += (leanTarget - lean) * (1 - Math.exp(-dt / (150 - mouseProgress * 55)));
+      const followTime = typingDuration(150) * (1 - mouseProgress) + 95 * mouseProgress;
+      lean += (leanTarget - lean) * (1 - Math.exp(-dt / followTime));
       leanTime = now;
       if (Math.abs(leanTarget - lean) < .00003) { lean = leanTarget; leanTime = null; }
       scene.style.setProperty('--torso-lean', lean + 'rad');
@@ -556,17 +560,19 @@ function createScene(container, previewMaxScale, imageUrl) {
     // An unclassified or anonymized press never points at the physical key.
     const point = target ?? { x: leftHand.rest.x, y: leftHand.rest.y + 5 };
     activeHand = !key || mouseEngaged || point.x >= keySplit ? leftHand : rightHand;
-    if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, keyReturnTime);
+    const returnTime = typingDuration(keyReturnTime);
+    if (previousHand && previousHand !== activeHand) moveTypingHand(previousHand, previousHand.rest, returnTime);
     const hand = activeHand;
-    moveTypingHand(hand, { ...point, contact: 1 }, keyReachTime);
+    const pressTime = typingDuration(keyReachTime);
+    moveTypingHand(hand, { ...point, contact: 1 }, pressTime);
 
     // Leave the key lit while the right hand is returning from the mouse.
-    const reachTime = hand === rightHand ? Math.max(keyReachTime, mouseProgress * mouseTravelTime) : keyReachTime;
+    const reachTime = hand === rightHand ? Math.max(pressTime, mouseProgress * mouseTravelTime) : pressTime;
     keyTimer = setTimeout(() => {
       clearKey();
-      moveTypingHand(hand, hand.rest, keyReturnTime);
+      moveTypingHand(hand, hand.rest, returnTime);
       poseHands();
-    }, reachTime + keyHoldTime);
+    }, reachTime + typingDuration(keyHoldTime));
   }
 
   function clearMousePulse(className) {
@@ -821,8 +827,10 @@ function createScene(container, previewMaxScale, imageUrl) {
     setActive,
     setPlacements,
     setPlacementPose,
+    typingDuration,
     appearance(state) {
       appearanceState = state;
+      typingSpeed = state.typingSpeed ?? 100;
       setPlacements(state.placements);
       setDozing(state.dozing);
       setCoverEyes(state.eyesCovered);
@@ -879,12 +887,15 @@ function createScene(container, previewMaxScale, imageUrl) {
       scene.classList.toggle('butterfly-hair', butterfly && !state.custom.includes('head'));
       scene.classList.toggle('butterfly-neck', butterfly && !state.custom.includes('head') && !state.custom.includes('body'));
       if (butterfly || state.custom.includes('head')) defaultDetails.hidden = true;
+      for (const idle of idleArms) {
+        const custom = customImageUrl(idle.part, state);
+        idle.bundled = !custom && !state.custom.includes('body') && !state.custom.includes(idle.typingPart);
+        const directory = butterfly ? '../assets/characters/red-butterfly/' : '../assets/';
+        setOptionalImage(idle.image, custom ?? (idle.bundled ? directory + idle.part + '.png' : null));
+      }
       for (const part of scene.querySelectorAll('[data-part]')) {
+        if (part.classList.contains('idle-arm-image')) continue;
         const name = part.dataset.part;
-        if (part.classList.contains('idle-arm-image')) {
-          setOptionalImage(part, customImageUrl(name, state));
-          continue;
-        }
         part.classList.toggle('custom', butterfly || state.custom.includes(name));
         const url = partUrl(name, state);
         if (part.getAttribute('src') !== url) part.src = url;

@@ -24,7 +24,6 @@ async function openPlacementEditor(api, state) {
   const idleParts = petPlacement.idleArmParts.filter(name => state.custom.includes(name));
   const available = petPlacement.parts.filter(name => !petPlacement.idleArmParts.includes(name) || idleParts.includes(name));
   part.replaceChildren(...available.map(name => new Option(names[name] || partGuides[name].label, name)));
-  pose.querySelector('[value="idle"]').hidden = !idleParts.length;
   part.value = 'head';
   pose.value = 'typing';
   zoom.checked = blink.checked = false;

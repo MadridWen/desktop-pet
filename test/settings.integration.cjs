@@ -71,6 +71,16 @@ async function run() {
   assert.equal(await ui(`document.querySelector('#keyboard-layout').checkVisibility()`), true);
   await pressTabKey('End');
   assert.deepEqual(await visiblePanels(), ['input-panel']);
+  assert.equal(before.typingSpeed, 100);
+  await ui(`(() => {
+    const speed = document.getElementById('typing-speed');
+    speed.value = '75';
+    speed.dispatchEvent(new Event('input'));
+  })()`);
+  await until('the saved typing speed reaches the preview', async () => (await state()).typingSpeed === 75 &&
+    await ui('preview.typingDuration(150)') === 200);
+  assert.equal(JSON.parse(fs.readFileSync(config)).typingSpeed, 75);
+  assert.equal(await ui("document.getElementById('typing-speed').getAttribute('aria-valuetext')"), '75%');
   await pressTabKey('Home');
   assert.deepEqual(await visiblePanels(), ['desktop-panel']);
 

@@ -35,8 +35,8 @@ function createPreviewPlayer(container, scene, onStop) {
     if (action === 'typing') {
       const keys = [9, 13, 7, 14];
       scene.animate({ key: keys[0] });
-      keys.slice(1).forEach((key, index) => later((index + 1) * 275, () => scene.animate({ key })));
-      later(2100, stop);
+      keys.slice(1).forEach((key, index) => later(scene.typingDuration((index + 1) * 275), () => scene.animate({ key })));
+      later(scene.typingDuration(2100), stop);
     } else if (action === 'mouse') {
       const start = { x: -.72, y: -.28 };
       const end = { x: .64, y: .42 };

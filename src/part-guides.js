@@ -9,8 +9,8 @@ const partGuides = {
   'keyboard-hand': { label: '键盘左手', width: 140, height: 252, anchors: [[96, 16], [50, 246]] },
   'keyboard-right-hand': { label: '键盘右手', width: 188, height: 252, anchors: [[38, 16], [146, 246]] },
   'mouse-hand': { label: '鼠标右手', width: 246, height: 264, anchors: [[40, 16], [196, 256]] },
-  'idle-left-arm': { label: '空闲左臂', width: 140, height: 252, anchors: [[96, 16], [50, 246]], template: 'keyboard-hand' },
-  'idle-right-arm': { label: '空闲右臂', width: 188, height: 252, anchors: [[38, 16], [146, 246]], template: 'keyboard-right-hand' },
+  'idle-left-arm': { label: '空闲左臂', width: 140, height: 252, anchors: [[96, 16], [50, 246]] },
+  'idle-right-arm': { label: '空闲右臂', width: 188, height: 252, anchors: [[38, 16], [146, 246]] },
   'keyboard-full': { label: '全尺寸（104 键）键盘', width: 1004, height: 316, anchors: [[37, 38], [967, 253]] },
   'keyboard-tkl': { label: '无数字小键盘（87 键）键盘', width: 816, height: 316, anchors: [[37, 38], [779, 276]] },
   mouse: { label: '鼠标', width: 336, height: 400, anchors: [[0, 0], [336, 400]] }

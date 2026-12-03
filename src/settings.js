@@ -112,14 +112,14 @@ async function action(job, success) {
   }
 }
 
-function bindScale(id, option) {
+function bindPercentRange(id, option) {
   const slider = get(id);
   const output = document.querySelector(`output[for="${id}"]`);
   const min = Number(slider.min);
   const max = Number(slider.max);
   let pending = false;
 
-  function showScale(value) {
+  function showValue(value) {
     slider.value = value;
     output.value = `${value}%`;
     slider.setAttribute('aria-valuetext', output.value);
@@ -127,7 +127,7 @@ function bindScale(id, option) {
   }
 
   slider.addEventListener('input', async () => {
-    showScale(slider.valueAsNumber);
+    showValue(slider.valueAsNumber);
     if (pending) return;
     pending = true;
     try {
@@ -135,7 +135,7 @@ function bindScale(id, option) {
       do {
         value = slider.valueAsNumber;
         if (!await action(() => api.setOptions({ [option]: value }))) {
-          showScale(latest[option]);
+          showValue(latest[option]);
           break;
         }
         // Coalesce drag updates before writing the next size to disk.
@@ -147,13 +147,14 @@ function bindScale(id, option) {
   });
 
   return (state) => {
-    if (!pending) showScale(state[option]);
+    if (!pending) showValue(state[option]);
     slider.disabled = false;
   };
 }
 
-const updateScale = bindScale('scale', 'scale');
-const updateCharacterScale = bindScale('character-scale', 'characterScale');
+const updateScale = bindPercentRange('scale', 'scale');
+const updateCharacterScale = bindPercentRange('character-scale', 'characterScale');
+const updateTypingSpeed = bindPercentRange('typing-speed', 'typingSpeed');
 
 async function editAppearance(job, success) {
   if (importing) return;
@@ -369,6 +370,7 @@ function update(state) {
   get('preview-outfit').textContent = select.selectedOptions[0]?.textContent || '';
   updateScale(state);
   updateCharacterScale(state);
+  updateTypingSpeed(state);
   updateClickThrough(state);
   updateSettingsButton(state);
   get('keyboard-layout').value = state.keyboardLayout;

@@ -18,7 +18,7 @@ async function exportSheetLayoutTemplate(format) {
       drawMouseTemplate(ctx);
     } else {
       const art = new Image();
-      art.src = '../assets/' + (part === 'body' ? 'body' : 'characters/red-butterfly/' + (guide.template ?? part)) + '.png';
+      art.src = '../assets/' + (part === 'body' ? 'body' : 'characters/red-butterfly/' + part) + '.png';
       await art.decode();
       ctx.filter = 'grayscale(1)';
       ctx.drawImage(art, 0, 0, guide.width, guide.height);
