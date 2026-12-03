@@ -32,6 +32,13 @@ async function run() {
   const pet = await until('the pet window', () => BrowserWindow.getAllWindows().find(window =>
     window.isVisible() && window.webContents.getURL().endsWith('/pet.html')));
   const ui = script => pet.webContents.executeJavaScript(script);
+  const debuggerSession = pet.webContents.debugger;
+  debuggerSession.attach('1.3');
+  const setMotionPreference = value => debuggerSession.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value }]
+  });
+  // Desktop runners can disable animations at the OS level. Exercise both preferences explicitly.
+  await setMotionPreference('no-preference');
   const input = activity => ui(`animate(${JSON.stringify(activity)})`);
   const pose = () => ui(`(() => {
     const head = document.querySelector('.head-frame');
@@ -47,8 +54,10 @@ async function run() {
       highlighted: Boolean(document.querySelector('.is-pressed'))
     };
   })()`);
-  await until('the active pet', () => ui(`document.querySelector('.scene:not(.scene-paused)') !== null &&
-    document.querySelector('.head').naturalWidth > 0`));
+  await until('the active pet with animations enabled', () => ui(`
+    !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    document.querySelector('.scene:not(.scene-paused)') !== null && document.querySelector('.head').naturalWidth > 0
+  `));
 
   await input({ key: 4 });
   await until('a glance down at the key', async () => (await pose()).gazeY > .5);
@@ -94,11 +103,7 @@ async function run() {
     return gazeX < -1 && gazeY < -.3 && doze < .02;
   });
 
-  const debuggerSession = pet.webContents.debugger;
-  debuggerSession.attach('1.3');
-  await debuggerSession.sendCommand('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
-  });
+  await setMotionPreference('reduce');
   await until('reduced motion clearing the head animation', async () => !(await pose()).gazeX);
   await input({ key: 4 });
   await until('the key highlight with reduced motion', async () => (await pose()).highlighted);
