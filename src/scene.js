@@ -146,13 +146,14 @@ function createScene(container, previewMaxScale, imageUrl) {
     { elbowX: 28, wristX: 58, tipX: 85, tipY: 122 },
     { elbowX: 13, wristX: 38, tipX: 73, tipY: 123 }), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
-  const idleJoin = 56;
+  // Finish the shared shoulder transition above the mirrored resting elbows.
+  const idleJoin = 48;
   const idleArms = [[leftHand, 'idle-left-arm'], [rightHand, 'idle-right-arm']].map(([arm, part]) => {
     const element = scene.querySelector(`[data-placement-part="${part}"]`);
     const image = element.querySelector('img');
     element.style.transformOrigin = arm.element.style.transformOrigin;
     const mesh = element.querySelector('.idle-mesh');
-    const drawSleeve = createSleeveMesh(mesh, image, arm.pivotX, arm.pivotY, 46, idleJoin, arm.image, true);
+    const drawSleeve = createSleeveMesh(mesh, image, arm.pivotX, arm.pivotY, 40, idleJoin, arm.image, true);
     image.addEventListener('load', () => {
       image.hidden = !image.naturalWidth;
       poseHands();

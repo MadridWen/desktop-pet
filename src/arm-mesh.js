@@ -56,7 +56,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
   // Each half of a joint band is a textured quad made of two triangles. The
   // upper and lower edges follow their respective bones, meeting at shared vertices.
   function band(index, bottom) {
-    const useCap = rows[index] < 40;
+    const useCap = rows[index] < 42;
     const halves = Array.from({ length: 2 }, () => [piece('joint-face', useCap), piece('joint-face', useCap)]);
     let lastSplit, lastBounds, lastTop;
     return (topMap, bottomMap, split, bounds) => {

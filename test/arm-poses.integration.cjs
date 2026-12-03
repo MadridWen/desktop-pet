@@ -173,7 +173,21 @@ async function measurePoses() {
     results.push({ layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords });
   }
   let arrowPreset;
+  window.renderIdlePair = async (preset, layout) => {
+    stage.classList.remove('arrow-probe');
+    scene.setActive(false);
+    scene.appearance({ ...defaults, characterPreset: preset, keyboardLayout: layout, appearanceVersion: 8 + (preset === 'red-butterfly') });
+    await loadArmImages();
+    scene.reset();
+    stage.classList.add('idle-probe');
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const frame = stage.getBoundingClientRect();
+    return { x: Math.round(frame.left) + 72, y: Math.round(frame.top) + 269, width: 200, height: 73 };
+  };
   window.prepareArrowPose = async (preset, layout, keyboardY) => {
+    stage.classList.remove('idle-probe');
+    scene.setActive(true);
     arrowPreset = preset;
     scene.appearance({ ...defaults, characterPreset: preset, keyboardLayout: layout, appearanceVersion: 4 + (preset === 'red-butterfly'),
       placements: { [`keyboard-${layout}`]: { x: 0, y: keyboardY } } });
@@ -233,12 +247,28 @@ function hasVisibleSleeve(image, sample) {
   return height > 0 && filledRows >= Math.ceil(height * .85);
 }
 
+function mirroredIdleCoverage(image) {
+  const { width, height } = image.getSize();
+  const pixels = image.toBitmap();
+  let overlap = 0, silhouette = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < Math.floor(width / 2); x++) {
+      const left = pixels[4 * (y * width + x) + 1] < 200;
+      const right = pixels[4 * (y * width + width - 1 - x) + 1] < 200;
+      overlap += Number(left && right);
+      silhouette += Number(left || right);
+    }
+  }
+  return silhouette ? overlap / silhouette : 0;
+}
+
 async function run() {
   const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   const html = `<!doctype html><link rel="stylesheet" href="scene.css"><script src="part-guides.js"></script>
     <script src="keyboard.js"></script><script src="arm-mesh.js"></script><script src="scene.js"></script>
     <style>
-      .arrow-probe { background: #00ff00; }
+      :is(.idle-probe, .arrow-probe) { background: #00ff00; }
+      .idle-probe :is(.workstation > :not(.left-arm-poses, .right-arm-poses), .arm:not(.idle-left-arm, .idle-right-arm)) { visibility: hidden; }
       .arrow-probe :is(.workstation > :not(.left-arm-poses, .right-arm-poses), .arm:not(.arrow-probe-arm), .wrist) { visibility: hidden; }
     </style>
     <main id="stage" style="width:338px;height:388px"></main>`;
@@ -279,6 +309,10 @@ async function run() {
   }
   for (const preset of ['default', 'red-butterfly']) {
     for (const layout of ['full', 'tkl']) {
+      const idleSample = await win.webContents.executeJavaScript(`renderIdlePair(${JSON.stringify(preset)}, ${JSON.stringify(layout)})`);
+      const coverage = mirroredIdleCoverage(await win.webContents.capturePage(idleSample));
+      const minimumCoverage = preset === 'default' ? .92 : .89;
+      assert.ok(coverage >= minimumCoverage, `${preset} ${layout}: resting elbow, cuff and hand silhouettes should align (${coverage})`);
       for (const [keyboardY, minDrop] of [[0, 50], [-48, 44]]) {
         await win.webContents.executeJavaScript(`prepareArrowPose(${JSON.stringify(preset)}, ${JSON.stringify(layout)}, ${keyboardY})`);
         for (const key of [79, 80, 81, 82]) {
@@ -292,7 +326,7 @@ async function run() {
       }
     }
   }
-  console.log('PASS fitted shoulders, key contact, mouse grip and visible arrow-key sleeves on both layouts');
+  console.log('PASS fitted shoulders, aligned resting sleeves, key contact, mouse grip and visible arrow-key sleeves on both layouts');
 }
 
 app.whenReady().then(run).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });
