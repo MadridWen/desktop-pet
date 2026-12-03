@@ -364,16 +364,16 @@
   .covering-eyes .folded-arm { animation: none; }
 }
 
-/* Rest, typing and grip poses meet at the same shoulder. Register the typing
-   sprite in each pose's coordinates before blending into its moving sleeve. */
+/* Red Butterfly's poses share the shoulder ornament. Register its typing sprite
+   before fading into the rest of the sleeve. Blossom keeps each painted trim. */
 .arm .cap-art { display: none; }
 .idle-mesh { display: none; }
 .shared-idle-sleeve .idle-mesh { display: block; }
-:is(.shared-right-sleeve .mouse-arm, .shared-idle-sleeve) .with-cap { isolation: isolate; }
-:is(.shared-right-sleeve .mouse-arm, .shared-idle-sleeve) .with-cap .part:not(.cap-art) {
+:is(.shared-right-sleeve .mouse-arm, .butterfly-idle-sleeves .shared-idle-sleeve) .with-cap { isolation: isolate; }
+:is(.shared-right-sleeve .mouse-arm, .butterfly-idle-sleeves .shared-idle-sleeve) .with-cap .part:not(.cap-art) {
   mask-image: linear-gradient(transparent 26px, #000 42px);
 }
-:is(.shared-right-sleeve .mouse-arm, .shared-idle-sleeve) .with-cap .cap-art {
+:is(.shared-right-sleeve .mouse-arm, .butterfly-idle-sleeves .shared-idle-sleeve) .with-cap .cap-art {
   display: block;
   mask-image: linear-gradient(#000 26px, transparent 42px);
   mix-blend-mode: plus-lighter;

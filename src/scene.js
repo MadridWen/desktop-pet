@@ -794,7 +794,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Angle each sleeve's upper end into the torso around the fixed seam.
     for (const hand of typingHands) {
       const left = hand === leftHand;
-      const tilt = -.28 * hand.bendSide;
+      const tilt = (butterfly ? -.28 : -.08) * hand.bendSide;
       const seam = fittedSleeveCapEnd - hand.pivotY;
       hand.mount = hand.fittedShoulder ? [1, 0, tilt, 1, (left ? -6 : 0) - tilt * seam, left ? -6 : 0]
         : left && butterfly && bundled('keyboard-hand') && bundled('body') ? [1, 0, 0, 1, -6, -4] : identityMount;
@@ -807,6 +807,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     mouseHand.mount = sharedMouseCap ? [a, 0, c + tilt, 1, e + shoulderX, shoulderY] : identityMount;
     mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
     scene.classList.toggle('shared-right-sleeve', reuseGripCap);
+    scene.classList.toggle('butterfly-idle-sleeves', butterfly);
     scene.classList.toggle('butterfly-armhole', butterfly && sharedMouseCap && bundled('body'));
     for (const idle of idleArms) {
       idle.fittedShoulder = idle.bundled && idle.arm.fittedShoulder && aligned(idle.part, idle.typingPart);

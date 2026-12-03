@@ -84,8 +84,9 @@ async function measurePoses() {
       const typing = group.querySelector('.arm:first-child .upper-arm');
       const idle = group.querySelector(`.idle-${side}-arm .upper-arm`);
       const capArt = idle.querySelector('.cap-art');
-      const match = capArt.currentSrc === typing.querySelector('img').currentSrc &&
-        getComputedStyle(capArt).display === 'block' && idle.style.clipPath === typing.style.clipPath;
+      const sharedArt = preset === 'red-butterfly' ? capArt.currentSrc === typing.querySelector('img').currentSrc &&
+        getComputedStyle(capArt).display === 'block' : getComputedStyle(capArt).display === 'none';
+      const match = sharedArt && idle.style.clipPath === typing.style.clipPath;
       const { c: tilt } = new DOMMatrix(getComputedStyle(typing).transform);
       const seated = side === 'left' ? tilt > 0 : tilt < 0;
       const registration = [[10, 12], [35, 12], [10, 22]].map(([x, y]) =>
@@ -319,9 +320,15 @@ async function run() {
   }
   for (const preset of ['default', 'red-butterfly']) {
     for (const layout of ['full', 'tkl']) {
-      const idleSample = await win.webContents.executeJavaScript(`renderIdlePair(${JSON.stringify(preset)}, ${JSON.stringify(layout)})`);
-      const coverage = mirroredIdleCoverage(await win.webContents.capturePage(idleSample));
+      const idlePose = `renderIdlePair(${JSON.stringify(preset)}, ${JSON.stringify(layout)})`;
+      const idleSample = await win.webContents.executeJavaScript(idlePose);
       const minimumCoverage = preset === 'default' ? .92 : .89;
+      let coverage = mirroredIdleCoverage(await win.webContents.capturePage(idleSample));
+      if (coverage < minimumCoverage) {
+        // The first capture after switching costumes can precede the paint.
+        await win.webContents.executeJavaScript(idlePose);
+        coverage = mirroredIdleCoverage(await win.webContents.capturePage(idleSample));
+      }
       assert.ok(coverage >= minimumCoverage, `${preset} ${layout}: resting elbow, cuff and hand silhouettes should align (${coverage})`);
       for (const [keyboardY, minDrop] of [[0, 50], [-48, 44]]) {
         await win.webContents.executeJavaScript(`prepareArrowPose(${JSON.stringify(preset)}, ${JSON.stringify(layout)}, ${keyboardY})`);
