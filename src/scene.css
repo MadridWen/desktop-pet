@@ -43,13 +43,22 @@
 }
 .part { position: absolute; object-fit: contain; -webkit-user-drag: none; }
 /* The cutout boxes keep the joints aligned. */
-.body {
+.body, .butterfly-neck .neck-underlay {
   left: 104px;
   top: 155px;
   width: 136px;
   height: 138px;
   object-position: center 50%;
   translate: var(--place-body-x, 0px) var(--place-body-y, 0px);
+}
+.butterfly-neck .neck-underlay {
+  position: absolute;
+  background: url('../assets/characters/red-butterfly/body.png') center / contain no-repeat;
+  /* Extend the painted skin just above the choker behind the moving jaw.
+     The bottom edge stays registered to the same row on the torso. */
+  clip-path: inset(4.75px 40% calc(100% - 6.5px));
+  transform-origin: center 6.5px;
+  transform: scaleY(8);
 }
 /* Keep the seated silhouette together when a small figure moves over a device. */
 .small-figure .avatar-body { z-index: 4; }
