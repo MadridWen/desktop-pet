@@ -364,22 +364,26 @@
   .covering-eyes .folded-arm { animation: none; }
 }
 
-/* The mouse grip and typing arm share the same cap above the elbow. Registration
-   maps the typing sprite into the grip sprite's coordinates before mesh skinning. */
+/* Rest, typing and grip poses meet at the same shoulder. Register the typing
+   sprite in each pose's coordinates before blending into its moving sleeve. */
 .arm .cap-art { display: none; }
-.shared-right-sleeve .mouse-arm .with-cap { isolation: isolate; }
-.shared-right-sleeve .mouse-arm .with-cap .mouse-hand {
-  mask-image: linear-gradient(transparent 27px, #000 40px);
+.idle-mesh { display: none; }
+.shared-idle-sleeve .idle-mesh { display: block; }
+:is(.shared-right-sleeve .mouse-arm, .shared-idle-sleeve) .with-cap { isolation: isolate; }
+:is(.shared-right-sleeve .mouse-arm, .shared-idle-sleeve) .with-cap .part:not(.cap-art) {
+  mask-image: linear-gradient(transparent 26px, #000 42px);
+}
+:is(.shared-right-sleeve .mouse-arm, .shared-idle-sleeve) .with-cap .cap-art {
+  display: block;
+  mask-image: linear-gradient(#000 26px, transparent 42px);
+  mix-blend-mode: plus-lighter;
 }
 .shared-right-sleeve .mouse-arm .with-cap .cap-art {
-  display: block;
   left: 84px;
   width: 94px;
   height: 126px;
   transform-origin: 19px 8px;
   transform: var(--cap-registration);
-  mask-image: linear-gradient(#000 27px, transparent 40px);
-  mix-blend-mode: plus-lighter;
 }
 
 /* The navy lining follows the painted armhole under the moving right sleeve. */

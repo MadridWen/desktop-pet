@@ -19,6 +19,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   function idleMarkup(pose, part, imageClass) {
     return `<div class="arm ${pose} pose-inactive" data-placement-part="${part}">
       <div class="arm-section"><img class="part ${imageClass} custom idle-arm-image" data-part="${part}" alt="" hidden></div>
+      <div class="sleeve idle-mesh"></div>
     </div>`;
   }
 
@@ -144,15 +145,19 @@ function createScene(container, previewMaxScale, imageUrl) {
     { elbowX: 28, wristX: 58, tipX: 85, tipY: 122 },
     { elbowX: 13, wristX: 38, tipX: 73, tipY: 123 }), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
+  const idleJoin = 56;
   const idleArms = [[leftHand, 'idle-left-arm'], [rightHand, 'idle-right-arm']].map(([arm, part]) => {
     const element = scene.querySelector(`[data-placement-part="${part}"]`);
     const image = element.querySelector('img');
     element.style.transformOrigin = arm.element.style.transformOrigin;
+    const mesh = element.querySelector('.idle-mesh');
+    const drawSleeve = createSleeveMesh(mesh, image, arm.pivotX, arm.pivotY, 46, idleJoin, arm.image, true);
     image.addEventListener('load', () => {
       image.hidden = !image.naturalWidth;
       poseHands();
     });
-    return { part, typingPart: arm.element.dataset.placementPart, element, image, section: image.parentElement };
+    return { arm, part, typingPart: arm.element.dataset.placementPart, element, image,
+      section: image.parentElement, drawSleeve, art: [...mesh.querySelectorAll('img:not(.cap-art)')] };
   });
   // The grip anchor is midway between the two finger pads, on either side of the wheel.
   const mouseHand = armAt('.mouse-arm', 1,
@@ -301,8 +306,9 @@ function createScene(container, previewMaxScale, imageUrl) {
     const { rig, reachX, reachY, targetX, targetY } = target;
     const last = arm.lastPose;
     const mount = arm.mount;
-    if (last && last.mount === mount && last.rig === rig && last.sleevePart === arm.sleevePart && last.x === targetX && last.y === targetY && last.heading === heading) return;
-    arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, x: targetX, y: targetY, heading };
+    if (last && last.mount === mount && last.rig === rig && last.sleevePart === arm.sleevePart &&
+        last.fittedShoulder === arm.fittedShoulder && last.x === targetX && last.y === targetY && last.heading === heading) return;
+    arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, fittedShoulder: arm.fittedShoulder, x: targetX, y: targetY, heading };
     const { pivotX, sleeveHeight } = arm;
     const desired = heading - target.palm;
     const [xx, xy, yy] = arm.palmFit;
@@ -315,7 +321,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     // A very close key leaves little room for wrist rotation. Keep the cuff
     // below the shoulder seam at both ends before fitting the intervening fabric.
     function clearsCap(m) {
-      const seamY = (arm.sleevePart ? butterflySleeveCapEnd : sleeveCapEnd) - arm.pivotY;
+      const seamY = (arm.fittedShoulder ? fittedSleeveCapEnd : arm.sleevePart ? butterflySleeveCapEnd : sleeveCapEnd) - arm.pivotY;
       return [-pivotX, arm.width - pivotX].every(x => {
         const dx = m[0] * x + m[2] * sleeveHeight + m[4] - (mount[0] * x + mount[2] * seamY + mount[4]);
         const dy = m[1] * x + m[3] * sleeveHeight + m[5] - (mount[3] * seamY + mount[5]);
@@ -354,7 +360,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const jointX = wristX / 2 - bend * wristY / distance;
     const elbowY = wristY / 2 + bend * wristX / distance;
     const jointY = arm.bendSide > 0 && !gripsMouse ? Math.max(elbowY, Math.min(40, wristY * .76)) : elbowY;
-    arm.drawSleeve(rig, jointX, jointY, wristX, wristY, palm, mount, arm.sleevePart);
+    arm.drawSleeve(rig, palm, mount, arm.sleevePart, arm.fittedShoulder, jointX, jointY, wristX, wristY);
   }
 
   function armOpacity(element, opacity) {
@@ -369,9 +375,16 @@ function createScene(container, previewMaxScale, imageUrl) {
     // to the same points the keyboard arm uses during the handoff.
     const { tipX, tipY } = arm.imported;
     const restDepth = idle.bundled ? 6 * opacity : 0;
+    const last = idle.lastPose;
+    if (last?.x === target.targetX && last.y === target.targetY - restDepth &&
+        last.mount === arm.mount && last.fittedShoulder === idle.fittedShoulder) return;
+    idle.lastPose = { x: target.targetX, y: target.targetY - restDepth, mount: arm.mount, fittedShoulder: idle.fittedShoulder };
     const matrix = sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY,
       arm.mount[4], arm.mount[5], target.targetX, target.targetY - restDepth);
     idle.section.style.transform = `translateY(var(--breath-y)) matrix(${matrix})`;
+    if (idle.fittedShoulder) {
+      idle.drawSleeve(arm.imported, matrix, arm.mount, null, true);
+    }
   }
 
   function poseHands() {
@@ -719,8 +732,36 @@ function createScene(container, previewMaxScale, imageUrl) {
       changed = true;
     }
     if (changed) {
+      if (appearanceState) fitShoulders(appearanceState);
       poseHands();
       if (appearanceState) positionCoveringArms(appearanceState);
+    }
+  }
+
+  function fitShoulders(state) {
+    const butterfly = state.characterPreset === 'red-butterfly';
+    const bundled = part => !state.custom.includes(part);
+    function aligned(first, second) {
+      const a = offsetFor(first), b = offsetFor(second);
+      return a.x === b.x && a.y === b.y;
+    }
+    const sharedMouseCap = bundled('mouse-hand') && bundled('keyboard-right-hand') && aligned('mouse-hand', 'keyboard-right-hand');
+    for (const arm of [leftHand, rightHand, mouseHand]) {
+      const part = arm.element.dataset.placementPart;
+      arm.fittedShoulder = bundled('body') && bundled(part) && aligned(part, 'body') && (arm !== mouseHand || sharedMouseCap);
+    }
+    // Seat the red bow over the painted armhole and register the grip's cap to the typing sleeve.
+    leftHand.mount = butterfly && bundled('keyboard-hand') && bundled('body')
+      ? [1, 0, 0, 1, -6, -4] : identityMount;
+    mouseHand.mount = sharedMouseCap ? (butterfly ? [.63, 0, -.17, 1, 4.3, 0] : [.84, 0, .34, 1, -.75, 0]) : identityMount;
+    const [a, , c, , e] = mouseHand.mount;
+    mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
+    scene.classList.toggle('shared-right-sleeve', sharedMouseCap);
+    scene.classList.toggle('butterfly-armhole', butterfly && sharedMouseCap && bundled('body'));
+    for (const idle of idleArms) {
+      idle.fittedShoulder = idle.bundled && idle.arm.fittedShoulder && aligned(idle.part, idle.typingPart);
+      idle.element.classList.toggle('shared-idle-sleeve', idle.fittedShoulder);
+      idle.section.style.clipPath = idle.fittedShoulder ? `inset(${idleJoin - .5}px 0 0)` : '';
     }
   }
 
@@ -876,18 +917,6 @@ function createScene(container, previewMaxScale, imageUrl) {
           moveTypingHand(arm, arm.rest, 125);
         }
       }
-      // Register the typing sleeve artwork over the mouse sleeve near the shoulder.
-      // Both bundled outfits then retain one shoulder silhouette through a handoff.
-      const sharedCap = !state.custom.includes('mouse-hand') && !state.custom.includes('keyboard-right-hand');
-      // Seat the red-bow sleeve over its painted shoulder opening. Imported parts
-      // use the shoulder registration from their own calibrated template.
-      leftHand.mount = butterfly && !state.custom.includes('keyboard-hand') && !state.custom.includes('body')
-        ? [1, 0, 0, 1, -6, -4] : identityMount;
-      mouseHand.mount = sharedCap ? (butterfly ? [.63, 0, -.17, 1, 4.3, 0] : [.84, 0, .34, 1, -.75, 0]) : identityMount;
-      const [a, , c, , e] = mouseHand.mount;
-      mouseHand.element.style.setProperty('--cap-registration', `matrix(${1 / a},0,${-c / a},1,${-e / a},0)`);
-      scene.classList.toggle('shared-right-sleeve', sharedCap);
-      scene.classList.toggle('butterfly-armhole', butterfly && sharedCap && !state.custom.includes('body'));
       scene.classList.toggle('butterfly-hair', butterfly && !state.custom.includes('head'));
       scene.classList.toggle('butterfly-neck', butterfly && !state.custom.includes('head') && !state.custom.includes('body'));
       if (butterfly || state.custom.includes('head')) defaultDetails.hidden = true;
@@ -895,8 +924,14 @@ function createScene(container, previewMaxScale, imageUrl) {
         const custom = customImageUrl(idle.part, state);
         idle.bundled = !custom && !state.custom.includes('body') && !state.custom.includes(idle.typingPart);
         const directory = butterfly ? '../assets/characters/red-butterfly/' : '../assets/';
-        setOptionalImage(idle.image, custom ?? (idle.bundled ? directory + idle.part + '.png' : null));
+        const source = idle.bundled ? directory + idle.part + '.png' : null;
+        setOptionalImage(idle.image, custom ?? source);
+        for (const art of idle.art) {
+          if (source) art.src = source;
+          else art.removeAttribute('src');
+        }
       }
+      fitShoulders(state);
       for (const part of scene.querySelectorAll('[data-part]')) {
         if (part.classList.contains('idle-arm-image')) continue;
         const name = part.dataset.part;

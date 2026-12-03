@@ -9,8 +9,11 @@ app.commandLine.appendSwitch('force-prefers-reduced-motion');
 
 async function measurePoses() {
   const stage = document.getElementById('stage');
-  const scene = createScene(stage, null, part => `../assets/characters/red-butterfly/${part}.png`);
+  const scene = createScene(stage, null, (part, state) => state.characterPreset === 'red-butterfly'
+    ? `../assets/characters/red-butterfly/${part}.png` : `../assets/${part}.png`);
+  const defaults = { keyboardLayout: 'full', scale: 100, characterScale: 100, custom: [], dozing: false, eyesCovered: false };
   const results = [];
+  const shoulders = [];
   // Mark the anchors on the rendered sleeve and wrist to include ancestor transforms.
   function position(section, x, y) {
     const point = document.createElement('i');
@@ -58,12 +61,32 @@ async function measurePoses() {
     const shoulder = hand.shoulder();
     return { x: shoulder.x - torso.x, y: shoulder.y - torso.y };
   }
-  for (const layout of ['full', 'tkl']) {
-    scene.appearance({ characterPreset: 'red-butterfly', keyboardLayout: layout, scale: 100, characterScale: 100,
-      custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 });
+  async function loadArmImages() {
     await Promise.all([...stage.querySelectorAll('img[src]')].map(image => image.decode()));
     await Promise.all([...stage.querySelectorAll('.idle-arm-image')].map(image =>
       image.hidden ? new Promise(resolve => image.addEventListener('load', resolve, { once: true })) : undefined));
+  }
+  for (const [index, preset] of ['default', 'red-butterfly'].entries()) {
+    scene.appearance({ ...defaults, characterPreset: preset, appearanceVersion: index + 1 });
+    await loadArmImages();
+    scene.reset();
+    shoulders.push(...['left', 'right'].map(side => {
+      const group = stage.querySelector(`.${side}-arm-poses`);
+      const typing = group.querySelector('.arm:first-child .upper-arm');
+      const idle = group.querySelector(`.idle-${side}-arm .upper-arm`);
+      const capArt = idle.querySelector('.cap-art');
+      const match = capArt.currentSrc === typing.querySelector('img').currentSrc && getComputedStyle(capArt).display === 'block';
+      const registration = [[10, 12], [35, 12], [10, 22]].map(([x, y]) =>
+        distance(position(typing, x, y), position(idle, x, y)));
+      scene.setPlacements({ [`idle-${side}-arm`]: { x: 8, y: 0 } });
+      const movable = getComputedStyle(idle.parentElement).display === 'none';
+      scene.setPlacements({});
+      return { preset, side, match, registration, movable };
+    }));
+  }
+  for (const layout of ['full', 'tkl']) {
+    scene.appearance({ ...defaults, characterPreset: 'red-butterfly', keyboardLayout: layout, appearanceVersion: 3 });
+    await loadArmImages();
     scene.reset();
     const idleOnKeys = ['idle-left-arm', 'idle-right-arm'].every((part, side) => {
       const layer = stage.querySelector(`[data-placement-part="${part}"]`);
@@ -113,7 +136,7 @@ async function measurePoses() {
     results.push({ layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords });
   }
   scene.destroy();
-  return results;
+  return { poses: results, shoulders };
 }
 
 async function run() {
@@ -124,8 +147,12 @@ async function run() {
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
-  const results = await win.webContents.executeJavaScript(`(${measurePoses})()`);
-  for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords } of results) {
+  const { poses, shoulders } = await win.webContents.executeJavaScript(`(${measurePoses})()`);
+  for (const { preset, side, match, registration, movable } of shoulders) {
+    assert.ok(match && Math.max(...registration) < .1, `${preset}: the ${side} sleeve should use the same shoulder at rest and while typing (${registration})`);
+    assert.ok(movable, `${preset}: moving the ${side} idle arm should let it use its own sleeve`);
+  }
+  for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords } of poses) {
     assert.ok(idleOnKeys, `${layout}: the new idle artwork should rest on the keys`);
     assert.ok(Math.max(...reaches) < 1.05 * Math.min(...reaches), `${layout}: unbalanced resting reach ${reaches}`);
     assert.ok(restDepthDifference < 1, `${layout}: the resting hands should land at the same depth`);
@@ -141,7 +168,7 @@ async function run() {
     assert.ok(gripElbowSides.every(side => side > 0), `${layout}: the gripping elbow should bend outward across mouse travel (${gripElbowSides})`);
     assert.ok(Math.max(...palms) < 1.1 * Math.min(...palms), `${layout}: unbalanced cuff-to-fingertip spans ${palms}`);
   }
-  console.log('PASS Red Butterfly arm proportions, shared shoulder, key contact and mouse grip on both layouts');
+  console.log('PASS fitted idle and active shoulders for both presets, Red Butterfly key contact and mouse grip on both layouts');
 }
 
 app.whenReady().then(run).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });
