@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { setTimeout: wait } = require('node:timers/promises');
 const { app, BrowserWindow } = require('electron');
 
@@ -24,13 +25,15 @@ async function until(label, read) {
 }
 
 async function run() {
-  const appearance = path.join(profile, 'appearance');
-  fs.mkdirSync(appearance);
-  fs.writeFileSync(path.join(appearance, 'settings.json'), JSON.stringify({ onboarded: true, enabled: false }));
-  require('../src/main');
   await app.whenReady();
-  const pet = await until('the pet window', () => BrowserWindow.getAllWindows().find(window =>
-    window.isVisible() && window.webContents.getURL().endsWith('/pet.html')));
+  // Drive the same renderer without the desktop listener's startup and visibility events.
+  const pet = new BrowserWindow({ width: 400, height: 460, webPreferences: { backgroundThrottling: false } });
+  const html = `<!doctype html><link rel="stylesheet" href="scene.css"><link rel="stylesheet" href="default-character.css">
+    <script src="keyboard.js"></script><script src="arm-mesh.js"></script><script src="scene.js"></script>
+    <main id="stage" style="width:338px;height:388px"></main>`;
+  await pet.loadURL('data:text/html,' + encodeURIComponent(html), {
+    baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
+  });
   const ui = script => pet.webContents.executeJavaScript(script);
   const debuggerSession = pet.webContents.debugger;
   debuggerSession.attach('1.3');
@@ -39,7 +42,14 @@ async function run() {
   });
   // Desktop runners can disable animations at the OS level. Exercise both preferences explicitly.
   await setMotionPreference('no-preference');
-  const input = activity => ui(`animate(${JSON.stringify(activity)})`);
+  await ui(`(() => {
+    const scene = createScene(document.querySelector('#stage'), null, part => '../assets/' + part + '.png');
+    scene.appearance({ characterPreset: 'default', keyboardLayout: 'full', scale: 100, characterScale: 100,
+      custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 });
+    scene.setActive(true);
+    window.motionScene = scene;
+  })()`);
+  const input = activity => ui(`motionScene.animate(${JSON.stringify(activity)})`);
   const pose = () => ui(`(() => {
     const head = document.querySelector('.head-frame');
     const style = getComputedStyle(head);
@@ -90,14 +100,14 @@ async function run() {
   const anonymous = await pose();
   assert.equal(anonymous.gazeX, 0);
   assert.equal(anonymous.highlighted, false);
-  await ui('setCoverEyes(true)');
+  await ui('motionScene.setCoverEyes(true)');
   await input({ moved: true, gazeX: 1, gazeY: -1 });
   assert.equal((await pose()).closed, 1);
   await until('the covered head settling to neutral', async () => Math.abs((await pose()).nod) < .02);
   assert.equal((await pose()).gazeX, 0);
-  await ui('setCoverEyes(false); setDozing(true)');
+  await ui('motionScene.setCoverEyes(false); motionScene.setDozing(true)');
   await until('the dozing eyes closing', async () => (await pose()).doze > .98);
-  await ui('setDozing(false); animate({ moved: true, gazeX: -.8, gazeY: -.6 })');
+  await ui('motionScene.setDozing(false); motionScene.animate({ moved: true, gazeX: -.8, gazeY: -.6 })');
   await until('the waking eyes following the pointer', async () => {
     const { gazeX, gazeY, doze } = await pose();
     return gazeX < -1 && gazeY < -.3 && doze < .02;
