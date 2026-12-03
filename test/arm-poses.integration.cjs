@@ -94,6 +94,14 @@ async function measurePoses() {
     palms.push(distance(mouse.cuff(), mouse.finger()));
     const mouseHit = hits(mouse.finger(), '.mouse');
     const shoulderTravel = distance(typingShoulder, shoulderOnBody(mouse));
+    const gripElbowSides = [-1, 0, 1].map(x => {
+      scene.animate({ moved: true, x, y: 0 });
+      const shoulder = mouse.shoulder(), cuff = mouse.cuff();
+      // The fourth mesh band starts at the Red Butterfly mouse elbow (88, 46).
+      const face = stage.querySelectorAll('.mouse-arm .joint-face')[12];
+      const elbow = position(face, 88, 46);
+      return (cuff.x - shoulder.x) * (elbow.y - shoulder.y) - (cuff.y - shoulder.y) * (elbow.x - shoulder.x);
+    });
     const chords = [40, 224].map(key => { // Main Enter and left Ctrl lie on opposite edges of the typing area.
       scene.reset();
       scene.animate({ key, moved: true, x: 0, y: 0 });
@@ -102,7 +110,7 @@ async function measurePoses() {
         sleeveDrop: left.cuff().y - left.shoulder().y
       };
     });
-    results.push({ layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords });
+    results.push({ layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords });
   }
   scene.destroy();
   return results;
@@ -117,7 +125,7 @@ async function run() {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
   const results = await win.webContents.executeJavaScript(`(${measurePoses})()`);
-  for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords } of results) {
+  for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords } of results) {
     assert.ok(idleOnKeys, `${layout}: the new idle artwork should rest on the keys`);
     assert.ok(Math.max(...reaches) < 1.05 * Math.min(...reaches), `${layout}: unbalanced resting reach ${reaches}`);
     assert.ok(restDepthDifference < 1, `${layout}: the resting hands should land at the same depth`);
@@ -130,6 +138,7 @@ async function run() {
       assert.ok(sleeveDrop > palms[0], `${layout}: key ${key} with mouse collapsed the sleeve to a horizontal strip`);
     }
     assert.ok(mouseHit, `${layout}: grip should land on the mouse`);
+    assert.ok(gripElbowSides.every(side => side > 0), `${layout}: the gripping elbow should bend outward across mouse travel (${gripElbowSides})`);
     assert.ok(Math.max(...palms) < 1.1 * Math.min(...palms), `${layout}: unbalanced cuff-to-fingertip spans ${palms}`);
   }
   console.log('PASS Red Butterfly arm proportions, shared shoulder, key contact and mouse grip on both layouts');

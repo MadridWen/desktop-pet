@@ -267,8 +267,8 @@ function createScene(container, previewMaxScale, imageUrl) {
     const dx = centerX + (x - centerX) / scale - arm.shoulderX;
     const dy = centerY + (y - centerY) / scale - arm.shoulderY;
     const length = Math.hypot(dx, dy);
-    const excess = length > reach ? 1 - reach / length : 0;
-    return { x: dx * excess * contact, y: dy * excess * contact };
+    const shift = length > reach ? .62 * (1 - reach / length) * contact : 0;
+    return { x: dx * shift, y: dy * shift };
   }
 
   function handTarget(arm, x, y, contact, support) {
@@ -346,13 +346,14 @@ function createScene(container, previewMaxScale, imageUrl) {
     // A wrist close to the body needs room for the sleeve to fold out at the elbow.
     const closeReach = Math.max(0, Math.min(1, (65 - distance) / 31));
     const maxBend = arm.sleevePart ? 16 + 25 * closeReach : 22;
-    // Let the elbow drop under the shoulder as the wrist reaches outside it.
+    const gripsMouse = arm === mouseHand;
+    // Keep the mouse elbow on the outside of the reach without folding the sleeve sharply.
     const outward = Math.max(0, -arm.bendSide * wristX);
-    const side = arm.sleevePart ? Math.max(-.3, 1 - outward / 34) : 1;
+    const side = gripsMouse ? .32 : arm.sleevePart ? Math.max(-.3, 1 - outward / 34) : 1;
     const bend = arm.bendSide * side * Math.hypot(4, maxBend * Math.tanh(height / maxBend));
     const jointX = wristX / 2 - bend * wristY / distance;
     const elbowY = wristY / 2 + bend * wristX / distance;
-    const jointY = arm.bendSide > 0 ? Math.max(elbowY, Math.min(40, wristY * .76)) : elbowY;
+    const jointY = arm.bendSide > 0 && !gripsMouse ? Math.max(elbowY, Math.min(40, wristY * .76)) : elbowY;
     arm.drawSleeve(rig, jointX, jointY, wristX, wristY, palm, mount, arm.sleevePart);
   }
 
@@ -431,9 +432,9 @@ function createScene(container, previewMaxScale, imageUrl) {
       const keyWeight = Math.max(1, left.contact + right.contact);
       const keyReach = ((left.x + keyOffset.x - centerX) * left.contact +
         (right.x + keyOffset.x - centerX) * right.contact) / keyWeight;
-      const press = clickClasses.some(name => scene.classList.contains(name)) ? .28 : 0;
-      const mouseLean = (gripX - centerX) * .021 + mouseX * .12 - press;
-      const degrees = Math.max(-3.6, Math.min(3.6, keyReach * .018 * (1 - p) + mouseLean * p));
+      const press = clickClasses.some(name => scene.classList.contains(name)) ? .08 : 0;
+      const mouseLean = (gripX - centerX) * .009 + mouseX * .035 - press;
+      const degrees = Math.max(-1.55, Math.min(1.55, keyReach * .008 * (1 - p) + mouseLean * p));
       leanTarget = degrees * Math.PI / 180;
       if (Math.abs(leanTarget - lean) > .00003) {
         leanTime ??= performance.now();
@@ -474,7 +475,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (lookTime != null) requestPoseFrame();
     if (leanTime != null) {
       const dt = Math.min(48, Math.max(0, now - leanTime));
-      const followTime = typingDuration(150) * (1 - mouseProgress) + 95 * mouseProgress;
+      const followTime = typingDuration(170) * (1 - mouseProgress) + 135 * mouseProgress;
       lean += (leanTarget - lean) * (1 - Math.exp(-dt / followTime));
       leanTime = now;
       if (Math.abs(leanTarget - lean) < .00003) { lean = leanTarget; leanTime = null; }
@@ -837,9 +838,12 @@ function createScene(container, previewMaxScale, imageUrl) {
       if (keyboardLayout !== state.keyboardLayout) setKeyboardLayout(state.keyboardLayout);
       setOptionalImage(keyboardImage, customImageUrl('keyboard-' + keyboardLayout, state));
       setOptionalImage(mouseImage, customImageUrl('mouse', state));
-      if (previewMaxScale && previewScale !== state.scale / previewMaxScale) {
-        previewScale = state.scale / previewMaxScale;
-        resize();
+      if (previewMaxScale) {
+        const fittedScale = Math.min(1, state.scale / previewMaxScale);
+        if (previewScale !== fittedScale) {
+          previewScale = fittedScale;
+          resize();
+        }
       }
       const scale = state.characterScale / 100;
       if (figureScale !== scale) {
@@ -858,8 +862,8 @@ function createScene(container, previewMaxScale, imageUrl) {
         arm.sleevePart = sleevePart;
         // Fit the two original right-hand paintings to the other hand. Preserve
         // typing-hand width across the knuckles; the mouse palm is larger on both axes.
-        const along = sleevePart && arm === rightHand ? .73 : sleevePart && arm === mouseHand ? .82 : 1;
-        const across = arm === mouseHand ? along : 1;
+        const along = sleevePart && arm === rightHand ? .73 : sleevePart && arm === mouseHand ? .78 : 1;
+        const across = sleevePart && arm === mouseHand ? .73 : 1;
         const dx = arm.imported.tipX - arm.imported.wristX;
         const dy = arm.imported.tipY - arm.pivotY - arm.sleeveHeight;
         const length = Math.hypot(dx, dy);

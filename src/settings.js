@@ -2,7 +2,7 @@
 
 const api = window.deskPet;
 const get = (id) => document.getElementById(id);
-const preview = createScene(get('preview'), Number(get('scale').max));
+const preview = createScene(get('preview'), 100);
 let liveActive = false, liveDozing = false, liveCover = false;
 const player = createPreviewPlayer(get('preview'), preview, () => {
   preview.setActive(liveActive);
