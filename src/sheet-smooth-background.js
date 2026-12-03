@@ -2,7 +2,7 @@
 
 // A smooth backdrop can vary widely across the page while neighbouring pixels are nearly
 // identical. Grow from the corners and stop at drawn contours. The importer checks that
-// nine separate silhouettes survived before offering this tentative cutout in the preview.
+// the expected silhouettes survived before offering this tentative cutout in the preview.
 function removeSmoothBackground(pixels, width, height) {
   for (let i = 3; i < pixels.length; i += 4) {
     if (pixels[i] !== 255) return null;

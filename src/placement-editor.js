@@ -21,7 +21,10 @@ async function openPlacementEditor(api, state) {
     input.max = petPlacement.limit;
   }
   const names = { 'keyboard-full': '104 键键盘', 'keyboard-tkl': '87 键键盘' };
-  part.replaceChildren(...petPlacement.parts.map(name => new Option(names[name] || partGuides[name].label, name)));
+  const idleParts = petPlacement.idleArmParts.filter(name => state.custom.includes(name));
+  const available = petPlacement.parts.filter(name => !petPlacement.idleArmParts.includes(name) || idleParts.includes(name));
+  part.replaceChildren(...available.map(name => new Option(names[name] || partGuides[name].label, name)));
+  pose.querySelector('[value="idle"]').hidden = !idleParts.length;
   part.value = 'head';
   pose.value = 'typing';
   zoom.checked = blink.checked = false;
@@ -71,10 +74,13 @@ async function openPlacementEditor(api, state) {
       : part.value === 'head' ? '睁眼和闭眼头部一起移动。' : '这个位置随当前角色套装保存。';
   }
 
-  function selectPart(name, refocus) {
+  function selectPart(name, refocus, changePose = true) {
     part.value = name;
-    if (name === 'mouse-hand') pose.value = 'mouse';
-    if (name === 'keyboard-right-hand') pose.value = 'typing';
+    if (changePose) {
+      if (name === 'mouse-hand') pose.value = 'mouse';
+      if (name === 'keyboard-right-hand' || name === 'keyboard-hand') pose.value = 'typing';
+      if (idleParts.includes(name)) pose.value = 'idle';
+    }
     if (name.startsWith('keyboard-') && petPlacement.deviceParts.includes(name)) {
       keyboardLayout = name === 'keyboard-tkl' ? 'tkl' : 'full';
     }
@@ -112,7 +118,14 @@ async function openPlacementEditor(api, state) {
       let selected = part.value;
       if (selected === 'mouse-hand' && pose.value === 'typing') selected = 'keyboard-right-hand';
       if (selected === 'keyboard-right-hand' && pose.value === 'mouse') selected = 'mouse-hand';
-      selectPart(selected, true);
+      if (pose.value === 'idle') {
+        if (selected === 'keyboard-hand' && idleParts.includes('idle-left-arm')) selected = 'idle-left-arm';
+        if (['keyboard-right-hand', 'mouse-hand'].includes(selected)) {
+          selected = idleParts.includes('idle-right-arm') ? 'idle-right-arm' : 'keyboard-right-hand';
+        }
+      } else if (selected === 'idle-right-arm') selected = pose.value === 'mouse' ? 'mouse-hand' : 'keyboard-right-hand';
+      else if (selected === 'idle-left-arm' && pose.value === 'typing') selected = 'keyboard-hand';
+      selectPart(selected, true, false);
     }, events);
     zoom.addEventListener('change', focusView, events);
     blink.addEventListener('change', () => stage.classList.toggle('closed-eyes', blink.checked), events);

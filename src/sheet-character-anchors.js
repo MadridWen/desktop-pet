@@ -70,7 +70,7 @@ function armPoints(part, {top, depth, span, rows, mask, w}) {
     return sum / count;
   }
   const shoulderX = bandCenter(.035, .115), fingertipX = bandCenter(.955, 1);
-  const direction = part === 'keyboard-hand' ? -1 : 1;
+  const direction = part === 'keyboard-hand' || part === 'idle-left-arm' ? -1 : 1;
   if ((fingertipX - shoulderX) * direction < .16 * span) return null;
   function pointOnInk(x, fraction) {
     const y = top + Math.round(fraction * (depth - 1));

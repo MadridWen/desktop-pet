@@ -6,7 +6,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'blossom-settings-'));
 app.setPath('userData', profile);
@@ -54,6 +54,25 @@ async function run() {
   const toggle = 'document.getElementById("show-settings-button")';
   await until('the settings switch', () => ui('!' + toggle + '.disabled && ' + toggle + '.checked'));
   const before = await state();
+
+  assert.deepEqual(await ui(`[...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)`),
+    ['通用设置', '桌宠外观', '键鼠外观', '输入联动']);
+  const visiblePanels = () => ui(`[...document.querySelectorAll('[role="tabpanel"]:not([hidden])')].map(panel => panel.id)`);
+  const pressTabKey = key => ui(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)} }))`);
+  assert.deepEqual(await visiblePanels(), ['desktop-panel']);
+  await ui(`document.querySelector('.side-nav #appearance-tab').click()`);
+  assert.deepEqual(await visiblePanels(), ['appearance-panel']);
+  assert.equal(await ui(`document.querySelector('#sheet-import').checkVisibility()`), true);
+  assert.equal(await ui(`document.querySelector('#keyboard-layout').checkVisibility()`), false);
+  assert.equal(await ui(`document.querySelector('#character-calibration-part').disabled`), true);
+  await pressTabKey('ArrowDown');
+  assert.deepEqual(await visiblePanels(), ['device-panel']);
+  assert.equal(await ui(`document.querySelector('#device-calibration-part').value`), 'mouse');
+  assert.equal(await ui(`document.querySelector('#keyboard-layout').checkVisibility()`), true);
+  await pressTabKey('End');
+  assert.deepEqual(await visiblePanels(), ['input-panel']);
+  await pressTabKey('Home');
+  assert.deepEqual(await visiblePanels(), ['desktop-panel']);
 
   fs.mkdirSync(config + '.tmp');
   try {
@@ -104,6 +123,83 @@ async function run() {
     return head.classList.contains('custom') && head.naturalWidth === 800 && blink.naturalWidth === 800 && !blink.hidden;
   })()`));
   console.log('PASS settings rollback and retry, image rollback, targeted refresh, no-op restore and preset switching');
+
+  const openDialog = dialog.showOpenDialog, saveDialog = dialog.showSaveDialog;
+  try {
+    dialog.showOpenDialog = async () => ({ canceled: false,
+      filePaths: [path.join(assets, 'characters/red-butterfly/keyboard-hand.png')] });
+    await ui(`document.getElementById('appearance-tab').click();
+      document.getElementById('import-mode-parts').click();
+      document.querySelector('button[aria-label="导入空闲左臂"]').click();`);
+    await until('the idle arm import review', () => ui(`document.getElementById('image-review').open &&
+      document.querySelector('#image-review-scene img[data-part="idle-left-arm"]').naturalWidth > 0`));
+    await ui("document.getElementById('image-review-save').click()");
+    await until('the imported idle arm on the desktop pet', () => petUi(`(() => {
+      const layer = document.querySelector('[data-placement-part="idle-left-arm"]');
+      return layer.querySelector('img').naturalWidth > 0 && !layer.classList.contains('pose-inactive');
+    })()`));
+    assert.ok((await state()).custom.includes('idle-left-arm'));
+
+    const sheetFile = path.join(profile, 'idle-arms-sheet.png');
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: sheetFile });
+    await until('the single-image review closed and the template control enabled', () => ui(`
+      !document.getElementById('image-review').open && !document.getElementById('sheet-export-template').disabled`));
+    await ui(`document.getElementById('import-mode-sheet').click();
+      document.getElementById('sheet-format').value = 'idle';
+      document.getElementById('sheet-export-template').click();`);
+    await until('the eleven-part template export', async () => fs.existsSync(sheetFile) &&
+      ui("!document.getElementById('sheet-import').disabled"));
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [sheetFile] });
+    const sheet = await ui(`deskPet.beginSheetImport(document.getElementById('sheet-format').value)`);
+    assert.equal(sheet.format, 'idle');
+    assert.equal(Object.keys(sheet.rects).length, 11);
+    assert.ok(sheet.parts.includes('idle-left-arm') && sheet.parts.includes('idle-right-arm'));
+    assert.equal((await ui(`deskPet.commitSheet(${JSON.stringify(sheet.id)}, ${sheet.revision}, '空闲双臂长图', false)`)).saved, true);
+    await until('both idle arm images loaded in the settings scene', () => ui(`
+      ['idle-left-arm', 'idle-right-arm'].every(part =>
+        !document.querySelector('#preview img[data-part="' + part + '"]').hidden)`));
+    assert.deepEqual(await ui(`(() => {
+      const visible = part => !document.querySelector('#preview [data-placement-part="' + part + '"]').classList.contains('pose-inactive');
+      preview.setPlacementPose('typing');
+      const typing = visible('keyboard-hand') && visible('keyboard-right-hand') && !visible('idle-right-arm');
+      preview.setPlacementPose('mouse');
+      const gripping = visible('mouse-hand') && !visible('idle-right-arm') && visible('idle-left-arm');
+      preview.setPlacementPose('idle');
+      return { typing, gripping, idle: visible('idle-left-arm') && visible('idle-right-arm') };
+    })()`), { typing: true, gripping: true, idle: true });
+    const debuggerSession = settings.webContents.debugger;
+    debuggerSession.attach('1.3');
+    try {
+      await debuggerSession.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+      });
+      await until('the reduced motion preference', () => ui("matchMedia('(prefers-reduced-motion: reduce)').matches"));
+      assert.deepEqual(await ui(`(() => {
+        const visible = part => !document.querySelector('#preview [data-placement-part="' + part + '"]').classList.contains('pose-inactive');
+        preview.setActive(true);
+        preview.reset();
+        preview.animate({ key: 9 });
+        const key = visible('keyboard-hand') && !visible('idle-left-arm') && visible('idle-right-arm');
+        preview.reset();
+        preview.animate({ moved: true });
+        const mouse = visible('mouse-hand') && !visible('idle-right-arm') && visible('idle-left-arm');
+        preview.setCoverEyes(true);
+        const cover = visible('keyboard-hand') && visible('keyboard-right-hand') && !visible('idle-left-arm') && !visible('idle-right-arm');
+        preview.setCoverEyes(false);
+        return { key, mouse, cover };
+      })()`), { key: true, mouse: true, cover: true });
+    } finally {
+      debuggerSession.detach();
+    }
+    assert.deepEqual(await ui('deskPet.resetImage("idle-right-arm")'), {});
+    await until('removed idle artwork falls back to the typing arm', () => ui(`
+      document.querySelector('#preview [data-placement-part="idle-right-arm"]').classList.contains('pose-inactive') &&
+      !document.querySelector('#preview [data-placement-part="keyboard-right-hand"]').classList.contains('pose-inactive')`));
+  } finally {
+    dialog.showOpenDialog = openDialog;
+    dialog.showSaveDialog = saveDialog;
+  }
+  console.log('PASS separate idle-arm import, eleven-part template and sheet import, pose switching, and fallback');
 }
 
 run().then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });

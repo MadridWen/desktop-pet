@@ -2,7 +2,7 @@
 
 // Markers are normalized to the unmirrored template canvas. The original PNG stays intact.
 const imageCalibration = (() => {
-  const characterParts = ['body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand'];
+  const characterParts = ['body', 'keyboard-hand', 'keyboard-right-hand', 'mouse-hand', 'idle-left-arm', 'idle-right-arm'];
   const deviceParts = ['keyboard-full', 'keyboard-tkl', 'mouse'];
   const isDevice = part => deviceParts.includes(part);
 
@@ -56,7 +56,7 @@ const imageCalibration = (() => {
     const scale = Math.min(width / sourceWidth, height / sourceHeight);
     const w = scale * sourceWidth, h = scale * sourceHeight;
     // These match the object-position of imported art in scene.css before the arm flips.
-    if (part === 'keyboard-hand') return [width - w, height - h, w, h];
+    if (part === 'keyboard-hand' || part === 'idle-left-arm') return [width - w, height - h, w, h];
     if (part === 'mouse-hand') return [0, height - h, w, h];
     return [(width - w) / 2, (height - h) / 2, w, h];
   }

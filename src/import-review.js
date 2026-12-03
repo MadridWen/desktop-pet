@@ -70,6 +70,7 @@ async function reviewImageImport(state, part, label) {
   const sceneContainer = element('image-review-scene');
   const currentUrl = name => petImageUrl(name, state);
   const draftUrl = name => 'pet-image://draft/' + name + '?id=' + draft.id;
+  const posedArm = { 'keyboard-hand': 'typing', 'keyboard-right-hand': 'typing', 'mouse-hand': 'mouse' }[part];
   let scene, player, saving = false, revision = 0, update = 0;
   let frame = part === 'head' || closed ? null : state.blinkFrame;
   function showCandidate() {
@@ -120,9 +121,11 @@ async function reviewImageImport(state, part, label) {
       if (closed && name === 'head-blink') return draftUrl('blink') + '&r=' + revision;
       return currentUrl(name);
     });
-    player = createPreviewPlayer(sceneContainer, scene);
+    const showArm = () => { if (posedArm) scene.setPlacementPose(posedArm); };
+    player = createPreviewPlayer(sceneContainer, scene, showArm);
     showCandidate();
     scene.setActive(true);
+    showArm();
     for (const button of dialog.querySelectorAll('[data-action]')) {
       button.addEventListener('click', () => player.play(button.dataset.action), { signal });
     }

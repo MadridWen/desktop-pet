@@ -51,10 +51,10 @@ async function run() {
       return frameId;
     };
     window.cancelAnimationFrame = id => pendingFrames.delete(id);
-    window.stepMotionFrame = () => {
+    window.stepMotionFrame = (advance = 0) => {
       const callbacks = [...pendingFrames.values()];
       pendingFrames.clear();
-      const now = performance.now();
+      const now = performance.now() + advance;
       for (const callback of callbacks) callback(now);
     };
 
@@ -65,8 +65,8 @@ async function run() {
     window.motionScene = scene;
   })()`);
   const input = activity => ui(`motionScene.animate(${JSON.stringify(activity)})`);
-  const pose = () => ui(`(() => {
-    stepMotionFrame();
+  const pose = (advance = 0) => ui(`(() => {
+    stepMotionFrame(${advance});
     const head = document.querySelector('.head-frame');
     const style = getComputedStyle(head);
     const matrix = new DOMMatrix(head.style.transform || undefined);
@@ -86,6 +86,8 @@ async function run() {
   `));
 
   await input({ key: 4 });
+  const typingStart = await pose(40);
+  assert.ok(typingStart.gazeY > .15 && typingStart.gazeY < .34, 'the typing glance should start gently');
   await until('a glance down at the key', async () => (await pose()).gazeY > .5);
   await input({ key: 40, moved: true, gazeX: 0, gazeY: -1 });
   const focused = await until('typing focus after the key light goes out', async () => {
