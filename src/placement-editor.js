@@ -131,7 +131,8 @@ async function openPlacementEditor(api, state) {
 
     stage.addEventListener('pointerdown', event => {
       if (drag || saving || event.button !== 0 || !event.isPrimary) return;
-      const hit = event.target.closest('[data-placement-part]')?.dataset.placementPart;
+      const layer = event.target.closest('[data-placement-part], [data-placement-hit]');
+      const hit = layer?.dataset.placementPart ?? layer?.dataset.placementHit;
       if (!useSelection && hit && part.value !== hit) selectPart(hit, false);
       useSelection = false;
       stage.focus({ preventScroll: true });

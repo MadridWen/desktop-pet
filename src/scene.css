@@ -51,14 +51,24 @@
   object-position: center 50%;
   translate: var(--place-body-x, 0px) var(--place-body-y, 0px);
 }
+@property --neck-doze-drop {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 .butterfly-neck .neck-underlay {
   position: absolute;
   background: url('../assets/characters/red-butterfly/body.png') center / contain no-repeat;
-  /* Extend the painted skin just above the choker behind the moving jaw.
-     The bottom edge stays registered to the same row on the torso. */
+  /* The lower edge stays at the choker while the upper edge follows the jaw. */
   clip-path: inset(4.75px 40% calc(100% - 6.5px));
   transform-origin: center 6.5px;
-  transform: scaleY(8);
+  transform: matrix(1, 0, calc(var(--head-look-x, 0px) / -1.75px),
+    calc((14px - var(--head-look-y, 0px) - var(--neck-doze-drop)) / 1.75px), 0, 0);
+  transition: --neck-doze-drop .34s ease-out;
+}
+.dozing .neck-underlay {
+  --neck-doze-drop: 5px;
+  transition: --neck-doze-drop .85s ease-in-out;
 }
 /* Keep the seated silhouette together when a small figure moves over a device. */
 .small-figure .avatar-body { z-index: 4; }
@@ -233,6 +243,14 @@
 .arm .part { inset: 0; width: 100%; height: 100%; }
 :is(.left-arm-poses, .right-arm-poses) { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
 :is(.left-arm-poses, .right-arm-poses) .arm { mix-blend-mode: plus-lighter; }
+.right-hand-poses { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
+.right-arm-poses .continuous-right-sleeve { z-index: 5; mix-blend-mode: normal; }
+.continuous-right-arm .right-hand-poses .sleeve { display: none; }
+.continuous-right-arm .mouse-arm .wrist {
+  /* Follow the painted grip's wrist and leave the shared cuff above it. */
+  clip-path: polygon(17px 132px, 17px 101px, 29px 94px, 34px 89px, 42px 87px,
+    48px 90px, 51px 94px, 52px 98px, 54px 103px, 56px 107px, 56px 132px);
+}
 .arm-section, .sleeve { position: absolute; inset: 0; transform-origin: var(--shoulder); }
 .wrist { clip-path: inset(var(--cut) 0 0); }
 .wrist .part { filter: drop-shadow(0 1px .75px #20131c4d); }
@@ -360,7 +378,7 @@
 .scene-paused, .scene-paused * { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .scene, .scene * { animation: none; }
-  .wrist .mouse-hand, .head-frame { transition: none; }
+  .wrist .mouse-hand, .head-frame, .butterfly-neck .neck-underlay { transition: none; }
   .covering-eyes .folded-arm { animation: none; }
 }
 
