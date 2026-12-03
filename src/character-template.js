@@ -6,8 +6,8 @@ const partGuides = require('./part-guides');
 // Render the neutral guide in source orientation. Markers have a white outer ring
 // and are baked only into the exported reference, never into an outfit.
 module.exports = function characterTemplate(part, asset) {
-  const { width, height, anchors, template = part } = partGuides[part];
-  const source = part === 'body' ? asset('body') : asset('characters/red-butterfly/' + template);
+  const { width, height, anchors } = partGuides[part];
+  const source = part === 'body' ? asset('body') : asset('characters/red-butterfly/' + part);
   const image = nativeImage.createFromPath(source).resize({ width, height });
   const pixels = image.toBitmap();
   for (let i = 0; i < pixels.length; i += 4) {

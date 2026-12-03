@@ -28,6 +28,7 @@ const supportsInput = ['win32', 'darwin'].includes(process.platform);
 const baseSize = [338, 388];
 const hiddenPetReleaseDelay = 30_000;
 const isPetScale = (value) => Number.isInteger(value) && value >= 10 && value <= 150;
+const isTypingSpeed = (value) => Number.isInteger(value) && value >= 50 && value <= 150;
 const dozeDelay = 30_000;
 const idleCursorInterval = 96;
 const activeCursorWindow = 500;
@@ -77,6 +78,7 @@ function loadConfig() {
     clickThrough: saved?.clickThrough === true,
     showSettingsButton: saved?.showSettingsButton !== false,
     scale: isPetScale(saved?.scale) ? saved.scale : 100,
+    typingSpeed: isTypingSpeed(saved?.typingSpeed) ? saved.typingSpeed : 100,
     privacyInput: saved?.privacyInput === true,
     ...loadOutfits(saved),
     deviceSetId: validDeviceSetId(saved?.deviceSetId) ? saved.deviceSetId : null,
@@ -490,6 +492,7 @@ function state() {
     clickThrough: config.clickThrough,
     showSettingsButton: config.showSettingsButton,
     scale: config.scale,
+    typingSpeed: config.typingSpeed,
     characterScale: outfit.characterScale,
     characterPreset: outfit.characterPreset,
     keyboardLayout: config.keyboardLayout,
@@ -939,7 +942,8 @@ function refreshTray() {
 }
 
 function changeOptions(options, requestPermission = false) {
-  const { enabled, hideOnFullscreen, privacyInput, clickThrough, showSettingsButton, scale, characterScale, keyboardLayout, characterPreset } = options || {};
+  const { enabled, hideOnFullscreen, privacyInput, clickThrough, showSettingsButton, scale, typingSpeed,
+    characterScale, keyboardLayout, characterPreset } = options || {};
   const previous = config;
   const outfit = currentOutfit();
   const next = { ...previous, onboarded: true };
@@ -958,6 +962,7 @@ function changeOptions(options, requestPermission = false) {
   if (typeof showSettingsButton === 'boolean') next.showSettingsButton = showSettingsButton;
   if (keyboardLayouts.includes(keyboardLayout)) next.keyboardLayout = keyboardLayout;
   if (isPetScale(scale)) next.scale = scale;
+  if (isTypingSpeed(typingSpeed)) next.typingSpeed = typingSpeed;
 
   let bounds;
   if (next.scale !== previous.scale && pet) {

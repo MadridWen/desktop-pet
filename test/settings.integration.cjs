@@ -71,6 +71,16 @@ async function run() {
   assert.equal(await ui(`document.querySelector('#keyboard-layout').checkVisibility()`), true);
   await pressTabKey('End');
   assert.deepEqual(await visiblePanels(), ['input-panel']);
+  assert.equal(before.typingSpeed, 100);
+  await ui(`(() => {
+    const speed = document.getElementById('typing-speed');
+    speed.value = '75';
+    speed.dispatchEvent(new Event('input'));
+  })()`);
+  await until('the saved typing speed reaches the preview', async () => (await state()).typingSpeed === 75 &&
+    await ui('preview.typingDuration(150)') === 200);
+  assert.equal(JSON.parse(fs.readFileSync(config)).typingSpeed, 75);
+  assert.equal(await ui("document.getElementById('typing-speed').getAttribute('aria-valuetext')"), '75%');
   await pressTabKey('Home');
   assert.deepEqual(await visiblePanels(), ['desktop-panel']);
 
@@ -136,7 +146,8 @@ async function run() {
     await ui("document.getElementById('image-review-save').click()");
     await until('the imported idle arm on the desktop pet', () => petUi(`(() => {
       const layer = document.querySelector('[data-placement-part="idle-left-arm"]');
-      return layer.querySelector('img').naturalWidth > 0 && !layer.classList.contains('pose-inactive');
+      const image = layer.querySelector('img');
+      return image.src.startsWith('pet-image:') && !image.hidden && !layer.classList.contains('pose-inactive');
     })()`));
     assert.ok((await state()).custom.includes('idle-left-arm'));
 
@@ -155,9 +166,9 @@ async function run() {
     assert.equal(Object.keys(sheet.rects).length, 11);
     assert.ok(sheet.parts.includes('idle-left-arm') && sheet.parts.includes('idle-right-arm'));
     assert.equal((await ui(`deskPet.commitSheet(${JSON.stringify(sheet.id)}, ${sheet.revision}, '空闲双臂长图', false)`)).saved, true);
-    await until('both idle arm images loaded in the settings scene', () => ui(`
-      ['idle-left-arm', 'idle-right-arm'].every(part =>
-        !document.querySelector('#preview img[data-part="' + part + '"]').hidden)`));
+    await until('both imported idle arm images loaded in the settings scene', () => ui(`
+      [...document.querySelectorAll('#preview .idle-arm-image')].every(image =>
+        image.src.startsWith('pet-image:') && !image.hidden)`));
     assert.deepEqual(await ui(`(() => {
       const visible = part => !document.querySelector('#preview [data-placement-part="' + part + '"]').classList.contains('pose-inactive');
       preview.setPlacementPose('typing');

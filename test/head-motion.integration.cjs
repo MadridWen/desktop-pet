@@ -59,8 +59,9 @@ async function run() {
     };
 
     const scene = createScene(document.querySelector('#stage'), null, part => '../assets/' + part + '.png');
-    scene.appearance({ characterPreset: 'default', keyboardLayout: 'full', scale: 100, characterScale: 100,
-      custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 });
+    window.motionDefaults = { characterPreset: 'default', keyboardLayout: 'full', scale: 100, characterScale: 100,
+      custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 };
+    scene.appearance(motionDefaults);
     scene.setActive(true);
     window.motionScene = scene;
   })()`);
@@ -130,6 +131,14 @@ async function run() {
     const { gazeX, gazeY, doze } = await pose();
     return gazeX < -1 && gazeY < -.3 && doze < .02;
   });
+
+  async function typingGlanceAt(speed) {
+    await ui(`motionScene.reset(); motionScene.appearance({ ...motionDefaults, typingSpeed: ${speed} });`);
+    await input({ key: 4 });
+    return (await pose(40)).gazeY;
+  }
+  assert.ok(await typingGlanceAt(50) < typingStart.gazeY && await typingGlanceAt(150) > typingStart.gazeY,
+    'typing speed should scale the initial gaze motion without changing the artwork');
 
   await setMotionPreference('reduce');
   await until('the reduced motion preference', () => ui("matchMedia('(prefers-reduced-motion: reduce)').matches"));

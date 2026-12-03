@@ -62,8 +62,17 @@ async function measurePoses() {
     scene.appearance({ characterPreset: 'red-butterfly', keyboardLayout: layout, scale: 100, characterScale: 100,
       custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 });
     await Promise.all([...stage.querySelectorAll('img[src]')].map(image => image.decode()));
-    scene.setActive(true);
+    await Promise.all([...stage.querySelectorAll('.idle-arm-image')].map(image =>
+      image.hidden ? new Promise(resolve => image.addEventListener('load', resolve, { once: true })) : undefined));
     scene.reset();
+    const idleOnKeys = ['idle-left-arm', 'idle-right-arm'].every((part, side) => {
+      const layer = stage.querySelector(`[data-placement-part="${part}"]`);
+      const guide = partGuides[part];
+      const [x, y] = guide.anchors[1];
+      const finger = position(layer.querySelector('.arm-section'), (side === 0 ? guide.width - x : x) / 2, y / 2);
+      return layer.querySelector('img').naturalWidth === guide.width * 2 && hits(finger, '.keyboard');
+    });
+    scene.setPlacementPose('typing');
     const left = landmarks('keyboard-hand'), right = landmarks('keyboard-right-hand');
     const reaches = [left, right].map(hand => distance(hand.shoulder(), hand.finger()));
     const palms = [left, right].map(hand => distance(hand.cuff(), hand.finger()));
@@ -72,6 +81,7 @@ async function measurePoses() {
     const restingInward = left.finger().x < left.cuff().x && right.finger().x > right.cuff().x;
     const typingShoulder = shoulderOnBody(right);
     const keyHits = [];
+    scene.setActive(true);
     for (const [hand, key] of [[left, 9], [right, 13], [left, 41]]) {
       scene.reset();
       scene.animate({ key });
@@ -92,7 +102,7 @@ async function measurePoses() {
         sleeveDrop: left.cuff().y - left.shoulder().y
       };
     });
-    results.push({ layout, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords });
+    results.push({ layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords });
   }
   scene.destroy();
   return results;
@@ -107,7 +117,8 @@ async function run() {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
   const results = await win.webContents.executeJavaScript(`(${measurePoses})()`);
-  for (const { layout, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords } of results) {
+  for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords } of results) {
+    assert.ok(idleOnKeys, `${layout}: the new idle artwork should rest on the keys`);
     assert.ok(Math.max(...reaches) < 1.05 * Math.min(...reaches), `${layout}: unbalanced resting reach ${reaches}`);
     assert.ok(restDepthDifference < 1, `${layout}: the resting hands should land at the same depth`);
     assert.ok(restingOnKeys && restingInward, `${layout}: the resting fingers should angle inward over the keyboard`);

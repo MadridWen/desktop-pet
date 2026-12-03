@@ -212,6 +212,15 @@
               <input type="checkbox" id="privacy-input" class="switch" role="switch" disabled>
             </label>
           </div>
+          <div class="settings-group">
+            <h2>动作速度</h2>
+            <div class="scale-row">
+              <label for="typing-speed">打字动作速度</label>
+              <output for="typing-speed" aria-hidden="true">100%</output>
+              <input type="range" id="typing-speed" min="50" max="150" step="1" value="100" aria-describedby="typing-speed-detail" disabled>
+              <p class="detail" id="typing-speed-detail">拖动滑块调整速度，点右侧「打字」查看效果。</p>
+            </div>
+          </div>
         </section>
       </div>
       <aside class="companion" aria-label="角色预览与操作">
