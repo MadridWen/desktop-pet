@@ -142,6 +142,8 @@ async function run() {
 
     const sheetFile = path.join(profile, 'idle-arms-sheet.png');
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: sheetFile });
+    await until('the single-image review closed and the template control enabled', () => ui(`
+      !document.getElementById('image-review').open && !document.getElementById('sheet-export-template').disabled`));
     await ui(`document.getElementById('import-mode-sheet').click();
       document.getElementById('sheet-format').value = 'idle';
       document.getElementById('sheet-export-template').click();`);
