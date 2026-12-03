@@ -1,0 +1,124 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { app, BrowserWindow } = require('electron');
+
+app.commandLine.appendSwitch('force-prefers-reduced-motion');
+
+async function measurePoses() {
+  const stage = document.getElementById('stage');
+  const scene = createScene(stage, null, part => `../assets/characters/red-butterfly/${part}.png`);
+  const results = [];
+  // Mark the anchors on the rendered sleeve and wrist to include ancestor transforms.
+  function position(section, x, y) {
+    const point = document.createElement('i');
+    Object.assign(point.style, { position: 'absolute', left: x + 'px', top: y + 'px', width: 0, height: 0 });
+    section.append(point);
+    const rect = point.getBoundingClientRect();
+    point.remove();
+    return rect;
+  }
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function landmarks(part) {
+    const arm = stage.querySelector(`[data-placement-part="${part}"]`);
+    const wrist = arm.querySelector('.wrist'), guide = partGuides[part];
+    const width = arm.offsetWidth, height = arm.offsetHeight;
+    const spriteX = x => part === 'keyboard-right-hand' ? x : width - x;
+    const [shoulder, tip] = guide.anchors.map(([x, y]) => ({
+      x: spriteX(width * x / guide.width), y: height * y / guide.height
+    }));
+
+    // The opaque sleeve is off-center on its transparent canvas. Measure its painted cuff at the mesh seam.
+    const cuffY = parseFloat(getComputedStyle(arm).getPropertyValue('--cut'));
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    ctx.drawImage(wrist.querySelector('img'), 0, 0, width, height);
+    const pixels = ctx.getImageData(0, cuffY, width, 1).data;
+    let weight = 0, sum = 0;
+    for (let x = 0; x < width; x++) {
+      const alpha = pixels[x * 4 + 3];
+      weight += alpha;
+      sum += (x + .5) * alpha;
+    }
+    const cuff = { x: spriteX(sum / weight), y: cuffY };
+    return {
+      shoulder: () => position(arm.querySelector('.upper-arm'), shoulder.x, shoulder.y),
+      finger: () => position(wrist, tip.x, tip.y),
+      cuff: () => position(wrist, cuff.x, cuff.y),
+      sourceSleeve: distance(shoulder, cuff)
+    };
+  }
+  function hits(point, selector) {
+    const box = stage.querySelector(selector).getBoundingClientRect();
+    return point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
+  }
+  function shoulderOnBody(hand) {
+    const torso = position(stage.querySelector('.avatar-body'), 0, 0);
+    const shoulder = hand.shoulder();
+    return { x: shoulder.x - torso.x, y: shoulder.y - torso.y };
+  }
+  for (const layout of ['full', 'tkl']) {
+    scene.appearance({ characterPreset: 'red-butterfly', keyboardLayout: layout, scale: 100, characterScale: 100,
+      custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 });
+    await Promise.all([...stage.querySelectorAll('img[src]')].map(image => image.decode()));
+    scene.setActive(true);
+    scene.reset();
+    const left = landmarks('keyboard-hand'), right = landmarks('keyboard-right-hand');
+    const reaches = [left, right].map(hand => distance(hand.shoulder(), hand.finger()));
+    const palms = [left, right].map(hand => distance(hand.cuff(), hand.finger()));
+    const restDepthDifference = Math.abs(left.finger().y - right.finger().y);
+    const typingShoulder = shoulderOnBody(right);
+    const keyHits = [];
+    for (const [hand, key] of [[left, 9], [right, 13], [left, 41]]) {
+      scene.reset();
+      scene.animate({ key });
+      keyHits.push(hits(hand.finger(), `[data-key="${key}"].is-pressed`));
+    }
+    const farSleeve = distance(left.shoulder(), left.cuff()) / left.sourceSleeve;
+    scene.reset();
+    scene.animate({ moved: true, x: 0, y: 0 });
+    const mouse = landmarks('mouse-hand');
+    palms.push(distance(mouse.cuff(), mouse.finger()));
+    const mouseHit = hits(mouse.finger(), '.mouse');
+    const shoulderTravel = distance(typingShoulder, shoulderOnBody(mouse));
+    const chords = [40, 224].map(key => { // Main Enter and left Ctrl lie on opposite edges of the typing area.
+      scene.reset();
+      scene.animate({ key, moved: true, x: 0, y: 0 });
+      return {
+        key, bothLanded: hits(left.finger(), `[data-key="${key}"].is-pressed`) && hits(mouse.finger(), '.mouse'),
+        sleeveDrop: left.cuff().y - left.shoulder().y
+      };
+    });
+    results.push({ layout, reaches, restDepthDifference, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords });
+  }
+  scene.destroy();
+  return results;
+}
+
+async function run() {
+  const win = new BrowserWindow({ show: false });
+  const html = `<!doctype html><link rel="stylesheet" href="scene.css"><script src="part-guides.js"></script>
+    <script src="keyboard.js"></script><script src="arm-mesh.js"></script><script src="scene.js"></script>
+    <main id="stage" style="width:338px;height:388px"></main>`;
+  await win.loadURL('data:text/html,' + encodeURIComponent(html), {
+    baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
+  });
+  const results = await win.webContents.executeJavaScript(`(${measurePoses})()`);
+  for (const { layout, reaches, restDepthDifference, shoulderTravel, keyHits, farSleeve, palms, mouseHit, chords } of results) {
+    assert.ok(Math.max(...reaches) < 1.05 * Math.min(...reaches), `${layout}: unbalanced resting reach ${reaches}`);
+    assert.ok(restDepthDifference < 1, `${layout}: the resting hands should land at the same depth`);
+    assert.ok(shoulderTravel < 5, `${layout}: the mouse shoulder shifted ${shoulderTravel}px away from the typing shoulder`);
+    assert.deepEqual(keyHits, [true, true, true], `${layout}: fingers should meet F, J and Esc`);
+    assert.ok(farSleeve < 1.2, `${layout}: reaching Esc stretched the sleeve to ${farSleeve} times its painted span`);
+    for (const { key, bothLanded, sleeveDrop } of chords) {
+      assert.ok(bothLanded, `${layout}: key ${key} and the mouse must both be within reach`);
+      assert.ok(sleeveDrop > palms[0], `${layout}: key ${key} with mouse collapsed the sleeve to a horizontal strip`);
+    }
+    assert.ok(mouseHit, `${layout}: grip should land on the mouse`);
+    assert.ok(Math.max(...palms) < 1.1 * Math.min(...palms), `${layout}: unbalanced cuff-to-fingertip spans ${palms}`);
+  }
+  console.log('PASS Red Butterfly arm proportions, shared shoulder, key contact and mouse grip on both layouts');
+}
+
+app.whenReady().then(run).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });
