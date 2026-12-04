@@ -58,7 +58,8 @@ async function run() {
       for (const callback of callbacks) callback(now);
     };
 
-    const scene = createScene(document.querySelector('#stage'), null, part => '../assets/' + part + '.png');
+    const scene = createScene(document.querySelector('#stage'), null, (part, state) =>
+      (state.characterPreset === 'red-butterfly' ? '../assets/characters/red-butterfly/' : '../assets/') + part + '.png');
     window.motionDefaults = { characterPreset: 'default', keyboardLayout: 'full', scale: 100, characterScale: 100,
       custom: [], dozing: false, eyesCovered: false, appearanceVersion: 1 };
     scene.appearance(motionDefaults);
@@ -140,6 +141,24 @@ async function run() {
   assert.ok(await typingGlanceAt(50) < typingStart.gazeY && await typingGlanceAt(150) > typingStart.gazeY,
     'typing speed should scale the initial gaze motion without changing the artwork');
 
+  await ui(`motionScene.reset(); motionScene.appearance({ ...motionDefaults, characterPreset: 'red-butterfly', appearanceVersion: 2 });`);
+  const neck = () => ui(`(() => {
+    const matrix = new DOMMatrix(getComputedStyle(document.querySelector('.neck-underlay')).transform);
+    return { x: -1.75 * matrix.c, y: 14 - 1.75 * matrix.d, base: Math.hypot(matrix.e, matrix.f) };
+  })()`);
+  const baseline = await neck();
+  assert.equal(Math.hypot(baseline.x, baseline.y, baseline.base), 0);
+  await input({ clicks: 1, gazeX: 1, gazeY: .8 });
+  const following = await until('the red butterfly neck following the jaw', async () => {
+    const head = await pose();
+    const joint = await neck();
+    return head.tilt > .025 && joint.x > .9 && joint.y > .4 && joint;
+  });
+  assert.equal(following.base, 0, 'the neck must stay attached to the collar while the head turns');
+  await ui('motionScene.reset(); motionScene.setDozing(true)');
+  await until('the neck compressing as the head dozes', async () => Math.abs((await neck()).y - 5) < .02);
+  await ui('motionScene.setDozing(false); motionScene.appearance(motionDefaults)');
+
   await setMotionPreference('reduce');
   await until('the reduced motion preference', () => ui("matchMedia('(prefers-reduced-motion: reduce)').matches"));
   await ui('motionScene.reset()');
@@ -150,7 +169,7 @@ async function run() {
   assert.equal(reduced.nod, 0);
   assert.equal(reduced.gazeY, 0);
   debuggerSession.detach();
-  console.log('PASS typing focus, gaze lead, pointer idle, anonymous input, cover, doze, wake and reduced motion');
+  console.log('PASS typing focus, gaze lead, pointer idle, anonymous input, cover, doze, wake, neck attachment and reduced motion');
 }
 
 run().then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });

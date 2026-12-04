@@ -54,9 +54,12 @@ function createScene(container, previewMaxScale, imageUrl) {
           ${idleMarkup('keyboard-arm idle-left-arm', 'idle-left-arm', 'keyboard-hand')}
         </div>
         <div class="right-arm-poses">
-          ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
-          ${idleMarkup('keyboard-right-arm idle-right-arm', 'idle-right-arm', 'keyboard-right-hand')}
-          ${armMarkup('mouse-arm pose-inactive', 'mouse-hand')}
+          <div class="arm keyboard-right-arm continuous-right-sleeve" data-placement-hit="keyboard-right-hand" hidden></div>
+          <div class="right-hand-poses">
+            ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
+            ${idleMarkup('keyboard-right-arm idle-right-arm', 'idle-right-arm', 'keyboard-right-hand')}
+            ${armMarkup('mouse-arm pose-inactive', 'mouse-hand')}
+          </div>
         </div>
       </div>
     </div>`;
@@ -68,6 +71,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   const keys = createDeskKeyboard(keyboard);
   const keyboardImage = keyboard.querySelector('.device-image');
   const mouseImage = mouse.querySelector('.device-image');
+  const neckUnderlay = scene.querySelector('.neck-underlay');
   const headFrame = scene.querySelector('.head-frame');
   const headImage = headFrame.querySelector('.head');
   const placementParts = [...scene.querySelectorAll('[data-placement-part]')].map(element => element.dataset.placementPart);
@@ -104,7 +108,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const cuffY = parseFloat(style.getPropertyValue('--cut'));
     const drawSleeve = createSleeveMesh(sleeve, wrist.firstElementChild, pivotX, pivotY, 46, cuffY, capImage);
     return {
-      element, drawSleeve, wrist, pivotX, pivotY, bendSide, painted, imported, mount: identityMount, palmFit: [1, 0, 1], reach: 117,
+      element, sleeve, drawSleeve, wrist, pivotX, pivotY, bendSide, painted, imported, mount: identityMount, palmFit: [1, 0, 1], reach: 117,
       image: wrist.firstElementChild,
       sleeveHeight: cuffY - pivotY, width: element.offsetWidth,
       shoulderX: element.offsetLeft + pivotX,
@@ -142,7 +146,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   const leftHand = { ...armAt('.keyboard-arm', -1,
     { elbowX: 24, wristX: 38, tipX: 39, tipY: 123 },
     { elbowX: 23, wristX: 39, tipX: 45, tipY: 123 }), point: leftRest, rest: leftRest };
-  const rightHand = { ...armAt('.keyboard-right-arm', 1,
+  const rightHand = { ...armAt('.right-hand-poses .keyboard-right-arm', 1,
     { elbowX: 28, wristX: 58, tipX: 85, tipY: 122 },
     { elbowX: 13, wristX: 38, tipX: 73, tipY: 123 }), point: rightRest, rest: rightRest };
   const typingHands = [leftHand, rightHand];
@@ -164,6 +168,15 @@ function createScene(container, previewMaxScale, imageUrl) {
   const mouseHand = armAt('.mouse-arm', 1,
     { elbowX: 94, wristX: 50, tipX: 36.5, tipY: 128 },
     { elbowX: 88, wristX: 43, tipX: 25, tipY: 128 }, rightHand.image);
+  const continuousSleeve = scene.querySelector('.continuous-right-sleeve');
+  continuousSleeve.style.transformOrigin = rightHand.element.style.transformOrigin;
+  const rightIdle = idleArms[1];
+  // Hand cutouts for the built-in flower outfit, measured in their display canvases.
+  // Each uses the same sleeve cuff and keeps its fingertip on the input target.
+  const cuffWidth = 39;
+  const gripRegistration = registerCuff(mouseHand, { ...mouseHand.painted, wristX: 48 }, 91.5, 39, 17);
+  const idleRegistration = registerCuff(rightHand, { ...rightHand.imported, wristX: 50 }, 102, 33);
+  let lastContinuousPose;
   const mouseRest = { x: mouse.offsetLeft + mouse.offsetWidth / 2, y: mouse.offsetTop + mouse.offsetHeight * .81 };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -182,6 +195,15 @@ function createScene(container, previewMaxScale, imageUrl) {
   let lookFocus, lastTypingAt = -Infinity, pointerLook = origin;
   let lookTargetX = 0, lookTargetY = 0, nodTarget = 0;
   let eyeX = 0, eyeY = 0, headX = 0, headY = 0, nod = 0, charmAngle = 0, charmVelocity = 0;
+
+  function registerCuff(arm, rig, row, width, rise = 0) {
+    const source = new DOMMatrix([width, rise, rig.tipX - rig.wristX, rig.tipY - row, rig.wristX - arm.pivotX, row - arm.pivotY]);
+    const { painted, pivotX, pivotY, sleeveHeight } = rightHand;
+    const cuff = new DOMMatrix([cuffWidth, 0, painted.tipX - painted.wristX, painted.tipY - pivotY - sleeveHeight,
+      painted.wristX - pivotX, sleeveHeight]);
+    const toSleeve = cuff.multiply(source.inverse());
+    return { toSleeve, toHand: toSleeve.inverse() };
+  }
 
   function lookAt(x, y, depth = 0) {
     if (reducedMotion.matches || (lookTargetX === x && lookTargetY === y && nodTarget === depth)) return;
@@ -259,6 +281,8 @@ function createScene(container, previewMaxScale, imageUrl) {
     // Foreshorten the flat sprite slightly around the neck as the face turns or dips.
     headFrame.style.transform = `translate(${headX * 1.6}px, ${pitch * 2.1}px) rotate(${headX * 2.5}deg) ` +
       `scale(${1 - Math.abs(headX) * .018}, ${1 - pitch * .014})`;
+    neckUnderlay.style.setProperty('--head-look-x', `${headX * 1.6}px`);
+    neckUnderlay.style.setProperty('--head-look-y', `${pitch * 2.1}px`);
     headFrame.style.setProperty('--gaze-x', `${eyeX * 2.3}px`);
     headFrame.style.setProperty('--gaze-y', `${eyeY * 1.05}px`);
     headFrame.style.setProperty('--gaze-visibility', Math.min(1, Math.hypot(eyeX, eyeY) * 4));
@@ -303,13 +327,12 @@ function createScene(container, previewMaxScale, imageUrl) {
     return { rig, reachX, reachY, targetX, targetY, palm, heading };
   }
 
-  function placeArm(arm, target, heading = target.heading) {
+  function solveArm(arm, target, heading) {
     const { rig, reachX, reachY, targetX, targetY } = target;
     const last = arm.lastPose;
     const mount = arm.mount;
     if (last && last.mount === mount && last.rig === rig && last.sleevePart === arm.sleevePart &&
-        last.fittedShoulder === arm.fittedShoulder && last.x === targetX && last.y === targetY && last.heading === heading) return;
-    arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, fittedShoulder: arm.fittedShoulder, x: targetX, y: targetY, heading };
+        last.fittedShoulder === arm.fittedShoulder && last.x === targetX && last.y === targetY && last.heading === heading) return last;
     const { pivotX, pivotY, sleeveHeight } = arm;
     const desired = heading - target.palm;
     const [xx, xy, yy] = arm.palmFit;
@@ -356,7 +379,6 @@ function createScene(container, previewMaxScale, imageUrl) {
       palm = wristMatrix(desired * lo);
     }
     const [a, b, c, d, dx, dy] = palm;
-    arm.wrist.style.transform = `matrix(${palm})`;
 
     // Two equal projected links meet on the outward side of the shoulder–wrist line.
     // Limit the visible bend in the seated view and allow extension for distant keys.
@@ -381,7 +403,18 @@ function createScene(container, previewMaxScale, imageUrl) {
     const jointX = shoulderX + reachToCuffX / 2 - bend * reachToCuffY / distance;
     const elbowY = reachToCuffY / 2 + bend * reachToCuffX / distance;
     const jointY = shoulderY + (arm.bendSide > 0 && !gripsMouse ? Math.max(elbowY, Math.min(40, reachToCuffY * .76)) : elbowY);
-    arm.drawSleeve(rig, palm, mount, arm.sleevePart, arm.fittedShoulder, jointX, jointY, wristX, wristY, compact);
+    arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, fittedShoulder: arm.fittedShoulder, x: targetX, y: targetY, heading,
+      palm, jointX, jointY, wristX, wristY, compact };
+    return arm.lastPose;
+  }
+
+  function placeArm(arm, target, heading = target.heading) {
+    const pose = solveArm(arm, target, heading);
+    if (arm.drawnPose === pose) return;
+    arm.drawnPose = pose;
+    arm.wrist.style.transform = `matrix(${pose.palm})`;
+    arm.drawSleeve(pose.rig, pose.palm, pose.mount, pose.sleevePart, pose.fittedShoulder,
+      pose.jointX, pose.jointY, pose.wristX, pose.wristY, pose.compact);
   }
 
   function armOpacity(element, opacity) {
@@ -394,7 +427,6 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (!opacity) return;
     // Draw the authored pose as one piece, registering its shoulder and fingertips
     // to the same points the keyboard arm uses during the handoff.
-    const { tipX, tipY } = arm.imported;
     const relaxed = idle.bundled ? opacity : 0;
     const y = target.targetY - 2.5 * relaxed;
     const width = 1 + .18 * relaxed;
@@ -402,12 +434,48 @@ function createScene(container, previewMaxScale, imageUrl) {
     if (last?.x === target.targetX && last.y === y && last.width === width &&
         last.mount === arm.mount && last.fittedShoulder === idle.fittedShoulder) return;
     idle.lastPose = { x: target.targetX, y, width, mount: arm.mount, fittedShoulder: idle.fittedShoulder };
-    const matrix = sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY,
-      arm.mount[4], arm.mount[5], target.targetX, y, width);
+    const matrix = restingMatrix(arm, target.targetX, y, width);
     idle.section.style.transform = `translateY(var(--breath-y)) matrix(${matrix})`;
     if (idle.fittedShoulder) {
       idle.drawSleeve(arm.imported, matrix, arm.mount, null, true);
     }
+  }
+
+  function restingMatrix(arm, x, y, width) {
+    const { tipX, tipY } = arm.imported;
+    return sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY, arm.mount[4], arm.mount[5], x, y, width);
+  }
+
+  function poseContinuousSleeve(typing, gripping, heading, idleWeight, gripWeight) {
+    const typingWeight = Math.max(0, 1 - gripWeight - idleWeight);
+    const typed = solveArm(rightHand, typing, heading);
+    const grip = gripWeight ? solveArm(mouseHand, gripping, heading) : null;
+    if (lastContinuousPose?.typed === typed && lastContinuousPose.grip === grip &&
+        lastContinuousPose.idleWeight === idleWeight && lastContinuousPose.gripWeight === gripWeight) return;
+    lastContinuousPose = { typed, grip, idleWeight, gripWeight };
+    armOpacity(rightHand.element, typingWeight);
+    armOpacity(rightIdle.element, idleWeight);
+    armOpacity(mouseHand.element, gripWeight);
+    const idlePalm = idleWeight ? new DOMMatrix(restingMatrix(rightHand, typing.targetX,
+      typing.targetY - 2.5 * idleWeight, 1 + .18 * idleWeight)) : null;
+
+    // Interpolate the arm in one coordinate system. The hand cutouts all share
+    // the resulting cuff edge and fingertip, even if the pointer changes course.
+    const gripPalm = grip ? new DOMMatrix(grip.palm).multiply(gripRegistration.toHand) : null;
+    const restPalm = idlePalm?.multiply(idleRegistration.toHand);
+    const palm = ['a', 'b', 'c', 'd', 'e', 'f'].map((key, i) =>
+      typed.palm[i] * typingWeight + (gripPalm?.[key] ?? 0) * gripWeight + (restPalm?.[key] ?? 0) * idleWeight);
+    const shared = new DOMMatrix(palm);
+    const { mount, painted: rig, pivotX, sleeveHeight } = rightHand;
+    const wrist = shared.transformPoint({ x: rig.wristX - pivotX, y: sleeveHeight });
+    const idleElbow = idlePalm?.transformPoint({ x: 16 - pivotX, y: 66 - rightHand.pivotY });
+    const jointX = typed.jointX * typingWeight + (grip?.jointX ?? 0) * gripWeight + (idleElbow?.x ?? 0) * idleWeight;
+    const jointY = typed.jointY * typingWeight + (grip?.jointY ?? 0) * gripWeight + (idleElbow?.y ?? 0) * idleWeight;
+    rightHand.drawSleeve(rig, palm, mount, null, true, jointX, jointY, wrist.x, wrist.y, typed.compact * typingWeight);
+    if (typingWeight) rightHand.wrist.style.transform = shared.toString();
+    if (gripWeight) mouseHand.wrist.style.transform = shared.multiply(gripRegistration.toSleeve).toString();
+    if (idleWeight) rightIdle.section.style.transform = shared.multiply(idleRegistration.toSleeve).toString();
+    rightHand.drawnPose = mouseHand.drawnPose = rightIdle.lastPose = null;
   }
 
   // Leave room between cuff and shoulder if a repositioned keyboard is very close.
@@ -487,7 +555,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       }
     }
     const idleVisible = placementPose !== 'typing' && !scene.classList.contains('covering-eyes');
-    const [leftIdle, rightIdle] = idleArms;
+    const [leftIdle] = idleArms;
     const leftTarget = handTarget(leftHand, leftX, leftY, left.contact, support);
     const leftIdleOpacity = idleVisible && !leftIdle.image.hidden ? 1 - left.contact : 0;
     poseIdleArm(leftHand, leftIdle, leftTarget, leftIdleOpacity);
@@ -498,6 +566,11 @@ function createScene(container, previewMaxScale, imageUrl) {
     const heading = typing.heading + (gripping.heading - typing.heading) * p;
     const mix = Math.max(0, Math.min(1, (p - .4) / .25));
     const rightIdleOpacity = idleVisible && !rightIdle.image.hidden ? (1 - contact) * (1 - mix) : 0;
+    if (!continuousSleeve.hidden && !scene.classList.contains('covering-eyes')) {
+      poseContinuousSleeve(typing, gripping, heading, rightIdleOpacity, mix);
+      return;
+    }
+    lastContinuousPose = null;
     poseIdleArm(rightHand, rightIdle, typing, rightIdleOpacity);
     for (const [arm, target, opacity] of [[rightHand, typing, 1 - mix - rightIdleOpacity], [mouseHand, gripping, mix]]) {
       armOpacity(arm.element, opacity);
@@ -723,6 +796,8 @@ function createScene(container, previewMaxScale, imageUrl) {
       lookFocus = lookTime = null;
       slowLook = false;
       lookTargetX = lookTargetY = nodTarget = eyeX = eyeY = headX = headY = nod = charmAngle = charmVelocity = 0;
+      neckUnderlay.style.removeProperty('--head-look-x');
+      neckUnderlay.style.removeProperty('--head-look-y');
       for (const property of ['transform', '--gaze-x', '--gaze-y', '--gaze-visibility', '--charm-angle']) {
         headFrame.style.removeProperty(property);
       }
@@ -754,6 +829,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   function setPlacementPose(pose) {
     setActive(false);
     placementPose = pose;
+    continuousSleeve.dataset.placementHit = pose === 'mouse' ? 'mouse-hand' : 'keyboard-right-hand';
     setDozing(false);
     setCoverEyes(false);
     mouseEngaged = pose === 'mouse';
@@ -810,6 +886,12 @@ function createScene(container, previewMaxScale, imageUrl) {
       idle.element.classList.toggle('shared-idle-sleeve', idle.fittedShoulder);
       idle.section.style.clipPath = idle.fittedShoulder ? `inset(${idleJoin - .5}px 0 0)` : '';
     }
+    const continuous = !butterfly && sharedMouseCap && rightHand.fittedShoulder && rightIdle.fittedShoulder;
+    continuousSleeve.hidden = !continuous;
+    scene.classList.toggle('continuous-right-arm', continuous);
+    const sleeveParent = continuous ? continuousSleeve : rightHand.element;
+    if (rightHand.sleeve.parentElement !== sleeveParent) sleeveParent.prepend(rightHand.sleeve);
+    if (continuous) rightIdle.section.style.clipPath = 'inset(101.5px 0 0)';
     positionRestingHands();
   }
 

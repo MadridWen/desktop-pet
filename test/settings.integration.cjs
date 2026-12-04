@@ -136,6 +136,44 @@ async function run() {
 
   const openDialog = dialog.showOpenDialog, saveDialog = dialog.showSaveDialog;
   try {
+    const sharedSleeve = (root = '.scene') => `!document.querySelector('${root} .continuous-right-sleeve').hidden`;
+    const usesSharedSleeve = active => async () =>
+      (await Promise.all([ui(sharedSleeve('#preview')), petUi(sharedSleeve())])).every(value => value === active);
+    await ui(`deskPet.setOptions({ characterPreset: 'blossom' })`);
+    await until('the built-in right sleeve in the settings preview and desktop pet', usesSharedSleeve(true));
+    dialog.showOpenDialog = async () => ({ canceled: false,
+      filePaths: [path.join(assets, 'characters/red-butterfly/keyboard-right-hand.png')] });
+    await ui(`document.getElementById('appearance-tab').click();
+      document.getElementById('import-mode-parts').click();`);
+    async function reviewRightHand() {
+      const replace = `document.querySelector('button[aria-label="替换键盘右手"]')`;
+      await until('the right-hand replacement button to enable', () => ui(`!${replace}.disabled`));
+      await ui(`${replace}.click()`);
+      await until('the individual right-hand import preview', () => ui(`
+        document.getElementById('image-review').open && document.querySelector(
+          '#image-review-scene [data-placement-part="keyboard-right-hand"] > .wrist img[src^="pet-image://draft/"]').naturalWidth > 0 &&
+        !(${sharedSleeve('#image-review-scene')})`));
+    }
+    await reviewRightHand();
+    await ui(`document.getElementById('image-review-cancel').click()`);
+    await until('the right-hand import review to close', () => ui(`!document.getElementById('image-review').open`));
+    assert.ok(!(await state()).custom.includes('keyboard-right-hand'));
+    assert.ok(await usesSharedSleeve(true)(), 'cancel should keep the built-in sleeve in both live scenes');
+    await reviewRightHand();
+    await ui(`document.getElementById('image-review-save').click()`);
+    await until('the saved individual right hand in both live scenes', async () =>
+      (await state()).custom.includes('keyboard-right-hand') && await usesSharedSleeve(false)());
+    await until('the imported right-hand image to load', () => petUi(`
+      document.querySelector('[data-placement-part="keyboard-right-hand"] > .wrist img.custom').naturalWidth > 0`));
+    await ui(`deskPet.setOptions({ characterPreset: 'red-butterfly' })`);
+    assert.ok(!(await state()).custom.includes('keyboard-right-hand'), 'the imported image belongs to the Blossom preset');
+    await ui(`deskPet.setOptions({ characterPreset: 'blossom' })`);
+    assert.ok((await state()).custom.includes('keyboard-right-hand'), 'switching back should load the saved custom image');
+    assert.deepEqual(await ui('deskPet.resetImage("keyboard-right-hand")'), {});
+    await until('restoring the shared right sleeve in both live scenes', usesSharedSleeve(true));
+    await ui(`deskPet.setOptions({ characterPreset: 'red-butterfly' })`);
+    console.log('PASS the individual right-hand import preview, cancel, save, preset isolation and stock sleeve restore');
+
     dialog.showOpenDialog = async () => ({ canceled: false,
       filePaths: [path.join(assets, 'characters/red-butterfly/keyboard-hand.png')] });
     await ui(`document.getElementById('appearance-tab').click();
