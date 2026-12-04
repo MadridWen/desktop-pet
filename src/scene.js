@@ -471,7 +471,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const idleElbow = idlePalm?.transformPoint({ x: 16 - pivotX, y: 66 - rightHand.pivotY });
     const jointX = typed.jointX * typingWeight + (grip?.jointX ?? 0) * gripWeight + (idleElbow?.x ?? 0) * idleWeight;
     const jointY = typed.jointY * typingWeight + (grip?.jointY ?? 0) * gripWeight + (idleElbow?.y ?? 0) * idleWeight;
-    rightHand.drawSleeve(rig, palm, mount, null, true, jointX, jointY, wrist.x, wrist.y, typed.compact * typingWeight);
+    rightHand.drawSleeve(rig, palm, mount, null, true, jointX, jointY, wrist.x, wrist.y, 0, { roundElbow: true });
     if (typingWeight) rightHand.wrist.style.transform = shared.toString();
     if (gripWeight) mouseHand.wrist.style.transform = shared.multiply(gripRegistration.toSleeve).toString();
     if (idleWeight) rightIdle.section.style.transform = shared.multiply(idleRegistration.toSleeve).toString();
