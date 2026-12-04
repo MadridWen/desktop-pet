@@ -265,6 +265,13 @@ async function measurePoses() {
     stage.classList.remove('arrow-probe');
     stage.classList.add('grip-cuff-probe');
     scene.setPlacementPose('mouse');
+    const grip = stage.querySelector('.mouse-arm');
+    const paintedSleeve = grip.querySelector('.painted-grip-sleeve');
+    const wrist = grip.querySelector('.wrist');
+    const cut = parseFloat(getComputedStyle(grip).getPropertyValue('--grip-cut'));
+    const aligned = paintedSleeve && [39, 70].every(x => distance(position(paintedSleeve, x, cut), position(wrist, x, cut)) < .1);
+    const gripArtwork = paintedSleeve && getComputedStyle(paintedSleeve).display === 'block' &&
+      paintedSleeve.querySelector('img').currentSrc === wrist.querySelector('img').currentSrc;
     // Check the last sleeve strip with the driving hand removed. The shared
     // cuff must paint fabric here, without any skin left from the typing pose.
     const faces = [...stage.querySelectorAll('.continuous-right-sleeve .joint-face')];
@@ -275,7 +282,7 @@ async function measurePoses() {
     const height = Math.ceil(Math.max(...points.map(p => p.y))) - y;
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
-    return { x, y, width, height };
+    return { sample: { x, y, width, height }, aligned, gripArtwork };
   };
   return { poses: results, shoulders, restingPairs, gripSizes, blossomArmholesCovered, leftShoulderHairOrder };
 }
@@ -396,7 +403,8 @@ async function run() {
       .arrow-probe { background: #00ff00; }
       .arrow-probe :is(.workstation > :not(.left-arm-poses, .right-arm-poses), .arm:not(.arrow-probe-arm), .wrist) { visibility: hidden; }
       .grip-cuff-probe { background: #00ff00; }
-      .grip-cuff-probe :is(.workstation > :not(.right-arm-poses), .right-hand-poses) { visibility: hidden; }
+      .grip-cuff-probe :is(.workstation > :not(.right-arm-poses), .right-hand-poses, .mouse-arm) { visibility: hidden; }
+      .grip-cuff-probe .right-keyboard-poses { opacity: 1 !important; }
     </style>
     <main id="stage" style="width:338px;height:388px"></main>`;
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
@@ -458,7 +466,8 @@ async function run() {
       }
     }
   }
-  const cuffSample = await win.webContents.executeJavaScript('renderGripCuff()');
+  const { sample: cuffSample, aligned, gripArtwork } = await win.webContents.executeJavaScript('renderGripCuff()');
+  assert.ok(aligned && gripArtwork, 'The painted mouse sleeve and hand must meet along the same cut');
   const cuffImage = await win.webContents.capturePage(cuffSample);
   const { fabric, skin } = cuffPixels(cuffImage);
   const { width, height } = cuffImage.getSize();
