@@ -10,10 +10,10 @@ function petImageUrl(part, state, raw = false) {
 function createScene(container, previewMaxScale, imageUrl) {
   function armMarkup(pose, part) {
     const image = `<img class="part ${part}" data-part="${part}" alt="">`;
-    const folded = part === 'mouse-hand' ? '' : `<div class="folded-arm">
+    const poseArt = part === 'mouse-hand' ? `<div class="arm-section painted-grip-sleeve">${image}</div>` : `<div class="folded-arm">
       <div class="arm-section folded-upper">${image}</div><div class="arm-section folded-forearm">${image}</div>
     </div>`;
-    return `<div class="arm ${pose}" data-placement-part="${part}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div>${folded}</div>`;
+    return `<div class="arm ${pose}" data-placement-part="${part}"><div class="sleeve"></div><div class="arm-section wrist">${image}</div>${poseArt}</div>`;
   }
 
   function idleMarkup(pose, part, imageClass) {
@@ -57,12 +57,14 @@ function createScene(container, previewMaxScale, imageUrl) {
           </div>
         </div>
         <div class="right-arm-poses">
-          <div class="arm keyboard-right-arm continuous-sleeve continuous-right-sleeve" data-placement-hit="keyboard-right-hand" hidden></div>
-          <div class="right-hand-poses">
-            ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
-            ${idleMarkup('keyboard-right-arm idle-right-arm', 'idle-right-arm', 'keyboard-right-hand')}
-            ${armMarkup('mouse-arm pose-inactive', 'mouse-hand')}
+          <div class="right-keyboard-poses">
+            <div class="arm keyboard-right-arm continuous-sleeve continuous-right-sleeve" data-placement-hit="keyboard-right-hand" hidden></div>
+            <div class="right-hand-poses">
+              ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
+              ${idleMarkup('keyboard-right-arm idle-right-arm', 'idle-right-arm', 'keyboard-right-hand')}
+            </div>
           </div>
+          ${armMarkup('mouse-arm pose-inactive', 'mouse-hand')}
         </div>
       </div>
     </div>`;
@@ -182,6 +184,9 @@ function createScene(container, previewMaxScale, imageUrl) {
     return { ...shape, idle, arm, sleeve, idleRegistration: registerCuff(arm, shape.cuffWidth, arm, arm.imported, shape.idleCuff) };
   });
   const [sharedLeft, sharedRight] = sharedArms;
+  const rightKeyboardPoses = scene.querySelector('.right-keyboard-poses');
+  const paintedGripSleeve = mouseHand.element.querySelector('.painted-grip-sleeve');
+  const paintedGripHeight = parseFloat(getComputedStyle(paintedGripSleeve).getPropertyValue('--grip-cut')) - mouseHand.pivotY;
   const gripRegistration = registerCuff(rightHand, sharedRight.cuffWidth, mouseHand, mouseHand.painted, { x: 48, y: 91.5, width: 39, rise: 17 });
   const mouseRest = { x: mouse.offsetLeft + mouse.offsetWidth / 2, y: mouse.offsetTop + mouse.offsetHeight * .81 };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -460,9 +465,13 @@ function createScene(container, previewMaxScale, imageUrl) {
     const last = group.lastPose;
     if (last?.typed === typed && last.grip === grip && last.idleWeight === idleWeight && last.gripWeight === gripWeight) return;
     group.lastPose = { typed, grip, idleWeight, gripWeight };
-    armOpacity(arm.element, typingWeight);
-    armOpacity(idle.element, idleWeight);
-    if (gripping) armOpacity(mouseHand.element, gripWeight);
+    const keyboardWeight = 1 - gripWeight;
+    armOpacity(arm.element, keyboardWeight ? typingWeight / keyboardWeight : 0);
+    armOpacity(idle.element, keyboardWeight ? idleWeight / keyboardWeight : 0);
+    if (gripping) {
+      rightKeyboardPoses.style.opacity = keyboardWeight;
+      armOpacity(mouseHand.element, gripWeight);
+    }
     const idlePalm = idleWeight ? new DOMMatrix(restingMatrix(arm, typing.targetX,
       typing.targetY - 2.5 * idleWeight, 1 + .18 * idleWeight)) : null;
 
@@ -482,7 +491,14 @@ function createScene(container, previewMaxScale, imageUrl) {
       { roundBounds: arm === rightHand ? blossomRightSleeveBounds : undefined, sleeveWidth: 1 - .12 * gripWeight });
     if (typingWeight) arm.wrist.style.transform = shared.toString();
     if (gripWeight) {
-      mouseHand.wrist.style.transform = shared.multiply(gripRegistration.toSleeve).toString();
+      const palm = shared.multiply(gripRegistration.toSleeve);
+      mouseHand.wrist.style.transform = palm.toString();
+      // The painted grip is split through the fabric above its cuff. Both
+      // pieces share that edge, while the upper piece stays on the shoulder.
+      const [,,,, x, y] = mouseHand.mount;
+      const span = paintedGripHeight;
+      const c = palm.c + (palm.e - x) / span, d = palm.d + (palm.f - y) / span;
+      paintedGripSleeve.style.transform = `translateY(var(--breath-y)) matrix(${palm.a},${palm.b},${c},calc(${d} - var(--breath-y) / ${span}px),${x},${y})`;
       mouseHand.drawnPose = null;
     }
     if (idleWeight) idle.section.style.transform = shared.multiply(idleRegistration.toSleeve).toString();
@@ -587,6 +603,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       return;
     }
     sharedRight.lastPose = null;
+    rightKeyboardPoses.style.opacity = '';
     poseIdleArm(rightHand, rightIdle, typing, rightIdleOpacity);
     for (const [arm, target, opacity] of [[rightHand, typing, 1 - mix - rightIdleOpacity], [mouseHand, gripping, mix]]) {
       armOpacity(arm.element, opacity);
