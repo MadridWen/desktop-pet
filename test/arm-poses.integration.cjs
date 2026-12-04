@@ -15,7 +15,8 @@ async function measurePoses() {
   const results = [];
   const shoulders = [];
   const restingPairs = [];
-  let blossomArmholesCovered;
+  const gripSizes = [];
+  let blossomArmholesCovered, leftShoulderHairOrder;
   // Mark the anchors on the rendered sleeve and wrist to include ancestor transforms.
   function position(section, x, y) {
     const point = document.createElement('i');
@@ -27,11 +28,8 @@ async function measurePoses() {
   }
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function sleeveFor(arm) {
-    if (arm.dataset.placementPart === 'keyboard-right-hand') {
-      const shared = stage.querySelector('.continuous-right-sleeve:not([hidden])');
-      if (shared) return shared;
-    }
-    return arm;
+    return arm.closest('.left-arm-poses, .right-arm-poses')
+      .querySelector('.continuous-sleeve:not([hidden])') || arm;
   }
   function landmarks(part) {
     const arm = stage.querySelector(`[data-placement-part="${part}"]`);
@@ -83,6 +81,13 @@ async function measurePoses() {
       torso.drawImage(stage.querySelector('.body'), 0, 0, 272, 276);
       blossomArmholesCovered = [76, 171].every(x =>
         torso.getImageData(x, 71, 25, 7).data.every((value, i) => i % 4 !== 3 || value >= 230));
+      const layer = stage.querySelector('.left-arm-poses');
+      const head = stage.querySelector('.avatar-head');
+      const paintsOverHair = () => Number(getComputedStyle(layer).zIndex) > Number(getComputedStyle(head).zIndex);
+      const builtIn = paintsOverHair();
+      scene.setPlacements({ head: { x: 3, y: 0 } });
+      leftShoulderHairOrder = { builtIn, adjustedHead: paintsOverHair() };
+      scene.setPlacements({});
     }
     scene.reset();
     shoulders.push(...['left', 'right'].map(side => {
@@ -95,7 +100,7 @@ async function measurePoses() {
       if (carrier !== arm) {
         const match = getComputedStyle(typing).visibility === 'visible' && !arm.querySelector('.sleeve');
         const seam = position(typing, 10, 12);
-        scene.setPlacements({ 'idle-right-arm': { x: 8, y: 0 } });
+        scene.setPlacements({ [`idle-${side}-arm`]: { x: 8, y: 0 } });
         const movable = carrier.hidden && sleeveFor(arm) === arm && arm.contains(typing);
         scene.setPlacements({});
         return { preset, side, match, registration: [distance(seam, position(typing, 10, 12))], movable, seated };
@@ -135,6 +140,13 @@ async function measurePoses() {
       const bend = ((cuff.x - shoulder.x) * (elbow.y - shoulder.y) - (cuff.y - shoulder.y) * (elbow.x - shoulder.x)) / distance(shoulder, cuff);
       return { key, landed, bend };
     });
+    scene.reset();
+    scene.animate({ moved: true });
+    const mouse = stage.querySelector('.mouse');
+    const grip = stage.querySelector('.mouse-arm .wrist');
+    const palmWidth = distance(position(grip, 28, 105), position(grip, 60, 105));
+    const compactMouse = mouse.offsetWidth < 40 && mouse.offsetHeight < 48;
+    gripSizes.push({ preset, palmWidth, compactMouse, onMouse: hits(landmarks('mouse-hand').finger(), '.mouse') });
     scene.setActive(false);
     restingPairs.push({ preset, symmetric, keypad });
   }
@@ -224,7 +236,7 @@ async function measurePoses() {
       return a * d - b * c;
     }));
     let unevenBend;
-    if (sleeve !== arm) {
+    if (sleeve !== arm && part === 'keyboard-right-hand') {
       // Measure advance along the arm at each cloth band. A pinched elbow
       // bunches one band and stretches the next, even when neither flips.
       const rows = [25, 27, 35, 46, 57, 69, 80, 90];
@@ -247,7 +259,7 @@ async function measurePoses() {
     await new Promise(requestAnimationFrame);
     return { minArea, sleeveDrop, sleeveSample, landed, unevenBend };
   };
-  return { poses: results, shoulders, restingPairs, blossomArmholesCovered };
+  return { poses: results, shoulders, restingPairs, gripSizes, blossomArmholesCovered, leftShoulderHairOrder };
 }
 
 async function measureHandoff() {
@@ -359,8 +371,11 @@ async function run() {
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
     baseURLForDataURL: pathToFileURL(path.join(__dirname, '../src/')).href
   });
-  const { poses, shoulders, restingPairs, blossomArmholesCovered } = await win.webContents.executeJavaScript(`(${measurePoses})()`);
+  const { poses, shoulders, restingPairs, gripSizes, blossomArmholesCovered, leftShoulderHairOrder } =
+    await win.webContents.executeJavaScript(`(${measurePoses})()`);
   assert.ok(blossomArmholesCovered, 'Blossom should have continuous torso fabric underneath both sleeve seams');
+  assert.deepEqual(leftShoulderHairOrder, { builtIn: true, adjustedHead: false },
+    'The fitted left shoulder should cover lower hair until the head is moved independently');
   for (const { preset, side, match, registration, movable, seated } of shoulders) {
     assert.ok(match && Math.max(...registration) < .1, `${preset}: the ${side} sleeve should use the same shoulder at rest and while typing (${registration})`);
     assert.ok(seated, `${preset}: the ${side} sleeve should tuck inward at the shoulder`);
@@ -374,6 +389,9 @@ async function run() {
         assert.ok(bend >= 9, `${preset}: the elbow should bend outward on close keypad ${key} (${bend}px)`);
       }
     }
+  }
+  for (const { preset, palmWidth, compactMouse, onMouse } of gripSizes) {
+    assert.ok(compactMouse && palmWidth < 29 && onMouse, `${preset}: the small grip should meet the smaller mouse (${palmWidth}px)`);
   }
   for (const { layout, idleOnKeys, reaches, restDepthDifference, restingOnKeys, restingInward, shoulderTravel, keyHits, farSleeve, palms, mouseHit, gripElbowSides, chords } of poses) {
     assert.ok(idleOnKeys, `${layout}: the new idle artwork should rest on the keys`);
