@@ -908,7 +908,7 @@ function createScene(container, previewMaxScale, imageUrl) {
       scene.classList.toggle('continuous-' + side + '-arm', continuous);
       const sleeveParent = continuous ? sleeve : arm.element;
       if (arm.sleeve.parentElement !== sleeveParent) sleeveParent.prepend(arm.sleeve);
-      if (continuous) idle.section.style.clipPath = `inset(${idleCuff.y - .5}px 0 0)`;
+      if (continuous) idle.section.style.clipPath = side === 'right' ? '' : `inset(${idleCuff.y - .5}px 0 0)`;
     }
     scene.classList.toggle('show-left-shoulder', !sharedLeft.sleeve.hidden && bundled('head') && aligned('head', 'body'));
     positionRestingHands();

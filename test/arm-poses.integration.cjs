@@ -259,12 +259,30 @@ async function measurePoses() {
     await new Promise(requestAnimationFrame);
     return { minArea, sleeveDrop, sleeveSample, landed, unevenBend };
   };
+  window.renderGripCuff = async () => {
+    scene.appearance({ ...defaults, characterPreset: 'default', appearanceVersion: 6 });
+    await loadArmImages();
+    stage.classList.remove('arrow-probe');
+    stage.classList.add('grip-cuff-probe');
+    scene.setPlacementPose('mouse');
+    // Check the last sleeve strip with the driving hand removed. The shared
+    // cuff must paint fabric here, without any skin left from the typing pose.
+    const faces = [...stage.querySelectorAll('.continuous-right-sleeve .joint-face')];
+    const points = [[49, 83], [76, 83], [49, 91], [76, 91]].map(([x, y]) => position(faces.at(-1), x, y));
+    const x = Math.floor(Math.min(...points.map(p => p.x)));
+    const y = Math.floor(Math.min(...points.map(p => p.y)));
+    const width = Math.ceil(Math.max(...points.map(p => p.x))) - x;
+    const height = Math.ceil(Math.max(...points.map(p => p.y))) - y;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return { x, y, width, height };
+  };
   return { poses: results, shoulders, restingPairs, gripSizes, blossomArmholesCovered, leftShoulderHairOrder };
 }
 
 async function measureHandoff() {
   const stage = document.getElementById('stage');
-  stage.classList.remove('arrow-probe');
+  stage.classList.remove('arrow-probe', 'grip-cuff-probe');
   const { matchMedia, requestAnimationFrame, cancelAnimationFrame } = window;
   window.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
   const scene = createScene(stage, null, part => '../assets/' + part + '.png');
@@ -359,6 +377,17 @@ function hasVisibleSleeve(image, sample) {
   return height > 0 && filledRows >= Math.ceil(height * .85);
 }
 
+function cuffPixels(image) {
+  const pixels = image.toBitmap();
+  let fabric = 0, skin = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [blue, green, red] = pixels.subarray(i, i + 3);
+    if (red > 150 && green > 113 && blue > 100 && red - green > 20 && green - blue < 48) skin++;
+    else if (green < 145 && red < 170) fabric++;
+  }
+  return { fabric, skin };
+}
+
 async function run() {
   const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   const html = `<!doctype html><link rel="stylesheet" href="scene.css"><script src="part-guides.js"></script>
@@ -366,6 +395,8 @@ async function run() {
     <style>
       .arrow-probe { background: #00ff00; }
       .arrow-probe :is(.workstation > :not(.left-arm-poses, .right-arm-poses), .arm:not(.arrow-probe-arm), .wrist) { visibility: hidden; }
+      .grip-cuff-probe { background: #00ff00; }
+      .grip-cuff-probe :is(.workstation > :not(.right-arm-poses), .right-hand-poses) { visibility: hidden; }
     </style>
     <main id="stage" style="width:338px;height:388px"></main>`;
   await win.loadURL('data:text/html,' + encodeURIComponent(html), {
@@ -427,6 +458,12 @@ async function run() {
       }
     }
   }
+  const cuffSample = await win.webContents.executeJavaScript('renderGripCuff()');
+  const cuffImage = await win.webContents.capturePage(cuffSample);
+  const { fabric, skin } = cuffPixels(cuffImage);
+  const { width, height } = cuffImage.getSize();
+  const pixelScale = width * height / (cuffSample.width * cuffSample.height);
+  assert.ok(fabric > 10 * pixelScale && skin < 7 * pixelScale, `The shared cuff should contain fabric without a second wrist (${fabric} fabric, ${skin} skin pixels)`);
   const { samples, jump, returned, gripped } = await win.webContents.executeJavaScript(`(${measureHandoff})()`);
   assert.ok(samples.some(frame => frame.count > 1 && frame.visibleGrip), 'The handoff should sample overlapping hand cutouts');
   const detached = samples.filter(frame => !frame.fixed || frame.registration >= .06 || frame.minArea <= 0);
