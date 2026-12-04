@@ -50,11 +50,14 @@ function createScene(container, previewMaxScale, imageUrl) {
           <i class="mouse-left"></i><i class="mouse-right"></i><i class="mouse-wheel"></i>
         </div>
         <div class="left-arm-poses">
-          ${armMarkup('keyboard-arm', 'keyboard-hand')}
-          ${idleMarkup('keyboard-arm idle-left-arm', 'idle-left-arm', 'keyboard-hand')}
+          <div class="arm keyboard-arm continuous-sleeve continuous-left-sleeve" data-placement-hit="keyboard-hand" hidden></div>
+          <div class="left-hand-poses">
+            ${armMarkup('keyboard-arm', 'keyboard-hand')}
+            ${idleMarkup('keyboard-arm idle-left-arm', 'idle-left-arm', 'keyboard-hand')}
+          </div>
         </div>
         <div class="right-arm-poses">
-          <div class="arm keyboard-right-arm continuous-right-sleeve" data-placement-hit="keyboard-right-hand" hidden></div>
+          <div class="arm keyboard-right-arm continuous-sleeve continuous-right-sleeve" data-placement-hit="keyboard-right-hand" hidden></div>
           <div class="right-hand-poses">
             ${armMarkup('keyboard-right-arm', 'keyboard-right-hand')}
             ${idleMarkup('keyboard-right-arm idle-right-arm', 'idle-right-arm', 'keyboard-right-hand')}
@@ -143,7 +146,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   const typingMidpoint = () => (keyPoint(keys.get(9)).x + keyPoint(keys.get(13)).x) / 2;
   let keySplit = typingMidpoint();
   const leftRest = restPoint(1), rightRest = restPoint(-1);
-  const leftHand = { ...armAt('.keyboard-arm', -1,
+  const leftHand = { ...armAt('.left-hand-poses .keyboard-arm', -1,
     { elbowX: 24, wristX: 38, tipX: 39, tipY: 123 },
     { elbowX: 23, wristX: 39, tipX: 45, tipY: 123 }), point: leftRest, rest: leftRest };
   const rightHand = { ...armAt('.right-hand-poses .keyboard-right-arm', 1,
@@ -168,15 +171,18 @@ function createScene(container, previewMaxScale, imageUrl) {
   const mouseHand = armAt('.mouse-arm', 1,
     { elbowX: 94, wristX: 50, tipX: 36.5, tipY: 128 },
     { elbowX: 88, wristX: 43, tipX: 25, tipY: 128 }, rightHand.image);
-  const continuousSleeve = scene.querySelector('.continuous-right-sleeve');
-  continuousSleeve.style.transformOrigin = rightHand.element.style.transformOrigin;
-  const rightIdle = idleArms[1];
-  // Hand cutouts for the built-in flower outfit, measured in their display canvases.
-  // Each uses the same sleeve cuff and keeps its fingertip on the input target.
-  const cuffWidth = 39;
-  const gripRegistration = registerCuff(mouseHand, { ...mouseHand.painted, wristX: 48 }, 91.5, 39, 17);
-  const idleRegistration = registerCuff(rightHand, { ...rightHand.imported, wristX: 50 }, 102, 33);
-  let lastContinuousPose;
+  // Landmarks measured on the built-in hand cutouts in their display canvases.
+  const sharedArms = [
+    { side: 'left', cuffWidth: 34, idleCuff: { x: 50, y: 94, width: 23 }, idleElbow: { x: 54, y: 55 } },
+    { side: 'right', cuffWidth: 39, idleCuff: { x: 50, y: 102, width: 33 }, idleElbow: { x: 16, y: 66 } }
+  ].map((shape, i) => {
+    const idle = idleArms[i], arm = idle.arm;
+    const sleeve = scene.querySelector('.continuous-' + shape.side + '-sleeve');
+    sleeve.style.transformOrigin = arm.element.style.transformOrigin;
+    return { ...shape, idle, arm, sleeve, idleRegistration: registerCuff(arm, shape.cuffWidth, arm, arm.imported, shape.idleCuff) };
+  });
+  const [sharedLeft, sharedRight] = sharedArms;
+  const gripRegistration = registerCuff(rightHand, sharedRight.cuffWidth, mouseHand, mouseHand.painted, { x: 48, y: 91.5, width: 39, rise: 17 });
   const mouseRest = { x: mouse.offsetLeft + mouse.offsetWidth / 2, y: mouse.offsetTop + mouse.offsetHeight * .81 };
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -196,9 +202,9 @@ function createScene(container, previewMaxScale, imageUrl) {
   let lookTargetX = 0, lookTargetY = 0, nodTarget = 0;
   let eyeX = 0, eyeY = 0, headX = 0, headY = 0, nod = 0, charmAngle = 0, charmVelocity = 0;
 
-  function registerCuff(arm, rig, row, width, rise = 0) {
-    const source = new DOMMatrix([width, rise, rig.tipX - rig.wristX, rig.tipY - row, rig.wristX - arm.pivotX, row - arm.pivotY]);
-    const { painted, pivotX, pivotY, sleeveHeight } = rightHand;
+  function registerCuff(dest, cuffWidth, arm, rig, { x, y, width, rise = 0 }) {
+    const source = new DOMMatrix([width, rise, rig.tipX - x, rig.tipY - y, x - arm.pivotX, y - arm.pivotY]);
+    const { painted, pivotX, pivotY, sleeveHeight } = dest;
     const cuff = new DOMMatrix([cuffWidth, 0, painted.tipX - painted.wristX, painted.tipY - pivotY - sleeveHeight,
       painted.wristX - pivotX, sleeveHeight]);
     const toSleeve = cuff.multiply(source.inverse());
@@ -331,7 +337,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const { rig, reachX, reachY, targetX, targetY } = target;
     const last = arm.lastPose;
     const mount = arm.mount;
-    if (last && last.mount === mount && last.rig === rig && last.sleevePart === arm.sleevePart &&
+    if (last && last.mount === mount && last.rig === rig && last.sleevePart === arm.sleevePart && last.palmFit === arm.palmFit &&
         last.fittedShoulder === arm.fittedShoulder && last.x === targetX && last.y === targetY && last.heading === heading) return last;
     const { pivotX, pivotY, sleeveHeight } = arm;
     const desired = heading - target.palm;
@@ -403,7 +409,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     const jointX = shoulderX + reachToCuffX / 2 - bend * reachToCuffY / distance;
     const elbowY = reachToCuffY / 2 + bend * reachToCuffX / distance;
     const jointY = shoulderY + (arm.bendSide > 0 && !gripsMouse ? Math.max(elbowY, Math.min(40, reachToCuffY * .76)) : elbowY);
-    arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, fittedShoulder: arm.fittedShoulder, x: targetX, y: targetY, heading,
+    arm.lastPose = { rig, mount, sleevePart: arm.sleevePart, palmFit: arm.palmFit, fittedShoulder: arm.fittedShoulder, x: targetX, y: targetY, heading,
       palm, jointX, jointY, wristX, wristY, compact };
     return arm.lastPose;
   }
@@ -414,7 +420,7 @@ function createScene(container, previewMaxScale, imageUrl) {
     arm.drawnPose = pose;
     arm.wrist.style.transform = `matrix(${pose.palm})`;
     arm.drawSleeve(pose.rig, pose.palm, pose.mount, pose.sleevePart, pose.fittedShoulder,
-      pose.jointX, pose.jointY, pose.wristX, pose.wristY, pose.compact);
+      pose.jointX, pose.jointY, pose.wristX, pose.wristY, pose.compact, { sleeveWidth: arm.bundledGrip ? .88 : 1 });
   }
 
   function armOpacity(element, opacity) {
@@ -446,17 +452,18 @@ function createScene(container, previewMaxScale, imageUrl) {
     return sleeveBone(0, 0, tipX - arm.pivotX, tipY - arm.pivotY, arm.mount[4], arm.mount[5], x, y, width);
   }
 
-  function poseContinuousSleeve(typing, gripping, heading, idleWeight, gripWeight) {
+  function poseContinuousSleeve(group, typing, idleWeight, heading = typing.heading, gripWeight = 0, gripping) {
+    const { arm, idle, idleRegistration } = group;
     const typingWeight = Math.max(0, 1 - gripWeight - idleWeight);
-    const typed = solveArm(rightHand, typing, heading);
+    const typed = solveArm(arm, typing, heading);
     const grip = gripWeight ? solveArm(mouseHand, gripping, heading) : null;
-    if (lastContinuousPose?.typed === typed && lastContinuousPose.grip === grip &&
-        lastContinuousPose.idleWeight === idleWeight && lastContinuousPose.gripWeight === gripWeight) return;
-    lastContinuousPose = { typed, grip, idleWeight, gripWeight };
-    armOpacity(rightHand.element, typingWeight);
-    armOpacity(rightIdle.element, idleWeight);
-    armOpacity(mouseHand.element, gripWeight);
-    const idlePalm = idleWeight ? new DOMMatrix(restingMatrix(rightHand, typing.targetX,
+    const last = group.lastPose;
+    if (last?.typed === typed && last.grip === grip && last.idleWeight === idleWeight && last.gripWeight === gripWeight) return;
+    group.lastPose = { typed, grip, idleWeight, gripWeight };
+    armOpacity(arm.element, typingWeight);
+    armOpacity(idle.element, idleWeight);
+    if (gripping) armOpacity(mouseHand.element, gripWeight);
+    const idlePalm = idleWeight ? new DOMMatrix(restingMatrix(arm, typing.targetX,
       typing.targetY - 2.5 * idleWeight, 1 + .18 * idleWeight)) : null;
 
     // Interpolate the arm in one coordinate system. The hand cutouts all share
@@ -466,16 +473,20 @@ function createScene(container, previewMaxScale, imageUrl) {
     const palm = ['a', 'b', 'c', 'd', 'e', 'f'].map((key, i) =>
       typed.palm[i] * typingWeight + (gripPalm?.[key] ?? 0) * gripWeight + (restPalm?.[key] ?? 0) * idleWeight);
     const shared = new DOMMatrix(palm);
-    const { mount, painted: rig, pivotX, sleeveHeight } = rightHand;
+    const { mount, painted: rig, pivotX, pivotY, sleeveHeight } = arm;
     const wrist = shared.transformPoint({ x: rig.wristX - pivotX, y: sleeveHeight });
-    const idleElbow = idlePalm?.transformPoint({ x: 16 - pivotX, y: 66 - rightHand.pivotY });
+    const idleElbow = idlePalm?.transformPoint({ x: group.idleElbow.x - pivotX, y: group.idleElbow.y - pivotY });
     const jointX = typed.jointX * typingWeight + (grip?.jointX ?? 0) * gripWeight + (idleElbow?.x ?? 0) * idleWeight;
     const jointY = typed.jointY * typingWeight + (grip?.jointY ?? 0) * gripWeight + (idleElbow?.y ?? 0) * idleWeight;
-    rightHand.drawSleeve(rig, palm, mount, null, true, jointX, jointY, wrist.x, wrist.y, 0, { roundElbow: true });
-    if (typingWeight) rightHand.wrist.style.transform = shared.toString();
-    if (gripWeight) mouseHand.wrist.style.transform = shared.multiply(gripRegistration.toSleeve).toString();
-    if (idleWeight) rightIdle.section.style.transform = shared.multiply(idleRegistration.toSleeve).toString();
-    rightHand.drawnPose = mouseHand.drawnPose = rightIdle.lastPose = null;
+    arm.drawSleeve(rig, palm, mount, null, true, jointX, jointY, wrist.x, wrist.y, typed.compact * typingWeight,
+      { roundBounds: arm === rightHand ? blossomRightSleeveBounds : undefined, sleeveWidth: 1 - .12 * gripWeight });
+    if (typingWeight) arm.wrist.style.transform = shared.toString();
+    if (gripWeight) {
+      mouseHand.wrist.style.transform = shared.multiply(gripRegistration.toSleeve).toString();
+      mouseHand.drawnPose = null;
+    }
+    if (idleWeight) idle.section.style.transform = shared.multiply(idleRegistration.toSleeve).toString();
+    arm.drawnPose = idle.lastPose = null;
   }
 
   // Leave room between cuff and shoulder if a repositioned keyboard is very close.
@@ -554,23 +565,28 @@ function createScene(container, previewMaxScale, imageUrl) {
         requestPoseFrame();
       }
     }
-    const idleVisible = placementPose !== 'typing' && !scene.classList.contains('covering-eyes');
-    const [leftIdle] = idleArms;
+    const coveringEyes = scene.classList.contains('covering-eyes');
+    const idleVisible = placementPose !== 'typing' && !coveringEyes;
+    const [leftIdle, rightIdle] = idleArms;
     const leftTarget = handTarget(leftHand, leftX, leftY, left.contact, support);
     const leftIdleOpacity = idleVisible && !leftIdle.image.hidden ? 1 - left.contact : 0;
-    poseIdleArm(leftHand, leftIdle, leftTarget, leftIdleOpacity);
-    armOpacity(leftHand.element, 1 - leftIdleOpacity);
-    if (leftIdleOpacity < 1) placeArm(leftHand, leftTarget);
+    if (!sharedLeft.sleeve.hidden && !coveringEyes) poseContinuousSleeve(sharedLeft, leftTarget, leftIdleOpacity);
+    else {
+      sharedLeft.lastPose = null;
+      poseIdleArm(leftHand, leftIdle, leftTarget, leftIdleOpacity);
+      armOpacity(leftHand.element, 1 - leftIdleOpacity);
+      if (leftIdleOpacity < 1) placeArm(leftHand, leftTarget);
+    }
     const typing = handTarget(rightHand, x, y, contact, support);
     const gripping = handTarget(mouseHand, x, y, contact, support);
     const heading = typing.heading + (gripping.heading - typing.heading) * p;
     const mix = Math.max(0, Math.min(1, (p - .4) / .25));
     const rightIdleOpacity = idleVisible && !rightIdle.image.hidden ? (1 - contact) * (1 - mix) : 0;
-    if (!continuousSleeve.hidden && !scene.classList.contains('covering-eyes')) {
-      poseContinuousSleeve(typing, gripping, heading, rightIdleOpacity, mix);
+    if (!sharedRight.sleeve.hidden && !coveringEyes) {
+      poseContinuousSleeve(sharedRight, typing, rightIdleOpacity, heading, mix, gripping);
       return;
     }
-    lastContinuousPose = null;
+    sharedRight.lastPose = null;
     poseIdleArm(rightHand, rightIdle, typing, rightIdleOpacity);
     for (const [arm, target, opacity] of [[rightHand, typing, 1 - mix - rightIdleOpacity], [mouseHand, gripping, mix]]) {
       armOpacity(arm.element, opacity);
@@ -829,7 +845,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   function setPlacementPose(pose) {
     setActive(false);
     placementPose = pose;
-    continuousSleeve.dataset.placementHit = pose === 'mouse' ? 'mouse-hand' : 'keyboard-right-hand';
+    sharedRight.sleeve.dataset.placementHit = pose === 'mouse' ? 'mouse-hand' : 'keyboard-right-hand';
     setDozing(false);
     setCoverEyes(false);
     mouseEngaged = pose === 'mouse';
@@ -886,12 +902,15 @@ function createScene(container, previewMaxScale, imageUrl) {
       idle.element.classList.toggle('shared-idle-sleeve', idle.fittedShoulder);
       idle.section.style.clipPath = idle.fittedShoulder ? `inset(${idleJoin - .5}px 0 0)` : '';
     }
-    const continuous = !butterfly && sharedMouseCap && rightHand.fittedShoulder && rightIdle.fittedShoulder;
-    continuousSleeve.hidden = !continuous;
-    scene.classList.toggle('continuous-right-arm', continuous);
-    const sleeveParent = continuous ? continuousSleeve : rightHand.element;
-    if (rightHand.sleeve.parentElement !== sleeveParent) sleeveParent.prepend(rightHand.sleeve);
-    if (continuous) rightIdle.section.style.clipPath = 'inset(101.5px 0 0)';
+    for (const { side, arm, idle, sleeve, idleCuff } of sharedArms) {
+      const continuous = !butterfly && idle.fittedShoulder && (side === 'left' || sharedMouseCap);
+      sleeve.hidden = !continuous;
+      scene.classList.toggle('continuous-' + side + '-arm', continuous);
+      const sleeveParent = continuous ? sleeve : arm.element;
+      if (arm.sleeve.parentElement !== sleeveParent) sleeveParent.prepend(arm.sleeve);
+      if (continuous) idle.section.style.clipPath = `inset(${idleCuff.y - .5}px 0 0)`;
+    }
+    scene.classList.toggle('show-left-shoulder', !sharedLeft.sleeve.hidden && bundled('head') && aligned('head', 'body'));
     positionRestingHands();
   }
 
@@ -1029,12 +1048,13 @@ function createScene(container, previewMaxScale, imageUrl) {
       for (const arm of [leftHand, rightHand, mouseHand]) {
         const part = arm.element.dataset.placementPart;
         const sleevePart = butterfly && !state.custom.includes(part) ? part : null;
-        if (arm.sleevePart === sleevePart) continue;
+        const bundledGrip = arm === mouseHand && !state.custom.includes(part);
+        if (arm.sleevePart === sleevePart && arm.bundledGrip === bundledGrip) continue;
         arm.sleevePart = sleevePart;
-        // Fit the two original right-hand paintings to the other hand. Preserve
-        // typing-hand width across the knuckles; the mouse palm is larger on both axes.
-        const along = sleevePart && arm === rightHand ? .73 : sleevePart && arm === mouseHand ? .78 : 1;
-        const across = sleevePart && arm === mouseHand ? .73 : 1;
+        arm.bundledGrip = bundledGrip;
+        // Fit the bundled grip and keep its fingertip centered on the mouse.
+        const along = bundledGrip ? (butterfly ? .77 : .88) : sleevePart && arm === rightHand ? .73 : 1;
+        const across = bundledGrip ? (butterfly ? .68 : .78) : 1;
         const dx = arm.imported.tipX - arm.imported.wristX;
         const dy = arm.imported.tipY - arm.pivotY - arm.sleeveHeight;
         const length = Math.hypot(dx, dy);

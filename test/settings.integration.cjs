@@ -177,10 +177,14 @@ async function run() {
     dialog.showOpenDialog = async () => ({ canceled: false,
       filePaths: [path.join(assets, 'characters/red-butterfly/keyboard-hand.png')] });
     await ui(`document.getElementById('appearance-tab').click();
-      document.getElementById('import-mode-parts').click();
-      document.querySelector('button[aria-label="导入空闲左臂"]').click();`);
+      document.getElementById('import-mode-parts').click();`);
+    const importIdle = `document.querySelector('button[aria-label="导入空闲左臂"]')`;
+    await until('the Red Butterfly idle arm import button', () => ui(`
+      document.getElementById('character-preset').value === 'red-butterfly' &&
+      !document.getElementById('image-review').open && ${importIdle}?.disabled === false`));
+    await ui(`${importIdle}.click()`);
     await until('the idle arm import review', () => ui(`document.getElementById('image-review').open &&
-      document.querySelector('#image-review-scene img[data-part="idle-left-arm"]').naturalWidth > 0`));
+      document.querySelector('#image-review-scene img[data-part="idle-left-arm"]')?.naturalWidth > 0`));
     await ui("document.getElementById('image-review-save').click()");
     await until('the imported idle arm on the desktop pet', () => petUi(`(() => {
       const layer = document.querySelector('[data-placement-part="idle-left-arm"]');

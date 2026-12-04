@@ -243,9 +243,12 @@
 .arm .part { inset: 0; width: 100%; height: 100%; }
 :is(.left-arm-poses, .right-arm-poses) { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
 :is(.left-arm-poses, .right-arm-poses) .arm { mix-blend-mode: plus-lighter; }
-.right-hand-poses { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
-.right-arm-poses .continuous-right-sleeve { z-index: 5; mix-blend-mode: normal; }
+:is(.left-hand-poses, .right-hand-poses) { position: absolute; inset: 0; z-index: 4; isolation: isolate; }
+:is(.left-arm-poses, .right-arm-poses) .continuous-sleeve { z-index: 5; mix-blend-mode: normal; }
+.continuous-left-arm .left-hand-poses .sleeve,
 .continuous-right-arm .right-hand-poses .sleeve { display: none; }
+/* Keep the fitted left shoulder visible in front of the flower outfit's lower hair. */
+.show-left-shoulder .left-arm-poses { z-index: 6; }
 .continuous-right-arm .mouse-arm .wrist {
   /* Follow the painted grip's wrist and leave the shared cuff above it. */
   clip-path: polygon(17px 132px, 17px 101px, 29px 94px, 34px 89px, 42px 87px,
@@ -292,10 +295,10 @@
 .mouse-track {
   z-index: 3;
   position: absolute;
-  left: 8px;
-  top: 260px;
-  width: 61px;
-  height: 62px;
+  left: 11px;
+  top: 262px;
+  width: 55px;
+  height: 58px;
   border: 1px solid #6d4a61;
   border-radius: 11px;
   background: #271e2a;
@@ -303,10 +306,10 @@
 .mouse {
   z-index: 3;
   position: absolute;
-  left: 18px;
-  top: 268px;
-  width: 42px;
-  height: 50px;
+  left: 21px;
+  top: 271px;
+  width: 36px;
+  height: 44px;
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid #e4a099a0;
@@ -335,10 +338,10 @@
 .mouse-left { right: 0; }
 .mouse-right { left: 0; }
 .mouse-wheel {
-  left: calc(50% - 2px);
-  bottom: 10px;
-  width: 4px;
-  height: 9px;
+  left: calc(50% - 1.5px);
+  bottom: 9px;
+  width: 3px;
+  height: 8px;
   border-radius: 6px;
   background: repeating-linear-gradient(#f2b9a8 0 1px, #be8390 1px 2px);
   box-shadow: 0 0 0 1px #472d43;
