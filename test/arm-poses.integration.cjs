@@ -218,10 +218,24 @@ async function measurePoses() {
     const tip = arrowPreset === 'default' ? position(wrist, tipX, tipY) : hand.finger();
     const shoulder = hand.shoulder(), cuff = hand.cuff();
     const sleeveDrop = cuff.y - shoulder.y;
-    const minArea = Math.min(...[...sleeve.querySelectorAll('.joint-face')].map(face => {
+    const faces = [...sleeve.querySelectorAll('.joint-face')];
+    const minArea = Math.min(...faces.map(face => {
       const { a, b, c, d } = new DOMMatrix(getComputedStyle(face).transform);
       return a * d - b * c;
     }));
+    let unevenBend;
+    if (sleeve !== arm) {
+      // Measure advance along the arm at each cloth band. A pinched elbow
+      // bunches one band and stretches the next, even when neither flips.
+      const rows = [25, 27, 35, 46, 57, 69, 80, 90];
+      const center = y => y <= 46 ? 19 + 9 * (y - 8) / 38 : 28 + 30 * (y - 46) / 44;
+      const points = rows.map((y, i) => position(faces[Math.min(i * 4, faces.length - 1)], center(y), y));
+      const span = distance(shoulder, cuff);
+      const stretch = points.slice(1).map((next, i) =>
+        ((next.x - points[i].x) * (cuff.x - shoulder.x) + (next.y - points[i].y) * (cuff.y - shoulder.y)) /
+        (span * (rows[i + 1] - rows[i])));
+      unevenBend = Math.max(...stretch) - Math.min(...stretch);
+    }
     const stageBox = stage.getBoundingClientRect();
     const sleeveSample = {
       x: Math.round(stageBox.left), y: Math.round(shoulder.y + sleeveDrop * .52),
@@ -231,7 +245,7 @@ async function measurePoses() {
     // Wait for the compositor to draw the isolated sleeve before sampling its pixels.
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
-    return { minArea, sleeveDrop, sleeveSample, landed };
+    return { minArea, sleeveDrop, sleeveSample, landed, unevenBend };
   };
   return { poses: results, shoulders, restingPairs, blossomArmholesCovered };
 }
@@ -382,10 +396,13 @@ async function run() {
       for (const [keyboardY, minDrop] of [[0, 50], [-48, 44]]) {
         await win.webContents.executeJavaScript(`prepareArrowPose(${JSON.stringify(preset)}, ${JSON.stringify(layout)}, ${keyboardY})`);
         for (const key of [79, 80, 81, 82]) {
-          const { minArea, sleeveDrop, sleeveSample, landed } = await win.webContents.executeJavaScript(`renderArrowPose(${key})`);
+          const { minArea, sleeveDrop, sleeveSample, landed, unevenBend } = await win.webContents.executeJavaScript(`renderArrowPose(${key})`);
           const label = `${preset} ${layout} arrow ${key} at keyboard offset ${keyboardY}`;
           assert.ok(landed, `${label}: the fingertip must meet the highlighted key`);
           assert.ok(minArea > .15 && sleeveDrop >= minDrop, `${label}: the short reach collapsed the sleeve (${minArea}, ${sleeveDrop}px)`);
+          if (unevenBend !== undefined) {
+            assert.ok(unevenBend < .08, `${label}: the elbow bunched the cloth over a single band (${unevenBend})`);
+          }
           const raster = await win.webContents.capturePage(sleeveSample);
           assert.ok(hasVisibleSleeve(raster, sleeveSample), `${label}: painted fabric must still connect the shoulder to the cuff`);
         }

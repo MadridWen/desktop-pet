@@ -3,6 +3,8 @@
 const sleeveCapEnd = 20;
 const butterflySleeveCapEnd = 12;
 const fittedSleeveCapEnd = 25;
+// Painted bounds of the shared Blossom right sleeve, including the gold cord.
+const blossomSleeveBounds = [[0, 41], [0, 43], [2, 50], [0, 58], [0, 70], [26, 75], [32, 78]];
 const butterflySleeveBounds = {
   // Opaque fabric extents of each strip in scene pixels, including edge filtering.
   // The grip's first three strips also contain the registered typing sleeve cap.
@@ -120,16 +122,14 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
   const rows = resting ? [sleeveCapEnd, 35, elbowY, cuffY] : [sleeveCapEnd, 27, 35, elbowY, 57, 69, 80, cuffY];
   const cap = piece('upper-arm', true);
   const strips = rows.slice(1).map((bottom, i) => band(i, bottom));
-  return (rig, palm, mount, sleevePart, fittedShoulder, jointX, jointY, wristX, wristY, elbowFlex = 0) => {
-    const bounds = butterflySleeveBounds[sleevePart];
+  return (rig, palm, mount, sleevePart, fittedShoulder, jointX, jointY, wristX, wristY, elbowFlex = 0, { roundElbow = false } = {}) => {
+    const bounds = roundElbow ? blossomSleeveBounds : butterflySleeveBounds[sleevePart];
     // Butterfly's shoulder seam ends closer to the pivot than the template seam.
     // Let the upper arm turn from there when the wrist comes up near the shoulder.
     rows[0] = fittedShoulder ? fittedSleeveCapEnd : bounds ? butterflySleeveCapEnd : sleeveCapEnd;
     cap.style.clipPath = `inset(0 0 ${height - rows[0] - .5}px)`;
     const start = rows[0] - pivotY;
     const ex = rig.elbowX - pivotX, ey = elbowY - pivotY, wx = rig.wristX - pivotX;
-    const upper = resting ? null : sleeveBone(0, 0, ex, ey, mount[4], mount[5], jointX, jointY);
-    const lower = resting ? null : sleeveBone(ex, ey, wx, wy, jointX, jointY, wristX, wristY);
     // Register a horizontal texture row between two attached edges. This is
     // also the well-defined fallback for short reaches with a foreshortened sleeve.
     function edge(matrix, y) {
@@ -141,18 +141,47 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
       return t * t * (3 - 2 * t);
     }
     const neutral = [], bent = [];
-    for (const row of rows) {
-      const y = row - pivotY, t = (y - start) / (wy - start);
-      neutral.push(blend(root, end, t));
-      let m = blend(mount, palm, smooth(t));
-      if (!resting) {
-        m = blend(upper, lower, smooth((row - elbowY + 13) / 26));
-        m = blend(mount, m, smooth((row - rows[0]) / (elbowY + 6 - rows[0])));
-        m = blend(m, palm, smooth((row - cuffY + 20) / 20));
+    function roundRows() {
+      // Advance evenly from shoulder to cuff and bend perpendicular to the
+      // reach, so the cloth on the inside of a close elbow keeps its length.
+      const rootX = ex * start / ey;
+      const ax = root[0] * rootX + root[4], ay = root[1] * rootX + root[5];
+      const dx = wristX - ax, dy = wristY - ay;
+      const shoulderToWristX = wristX - mount[4], shoulderToWristY = wristY - mount[5];
+      const span = Math.max(1, Math.hypot(shoulderToWristX, shoulderToWristY));
+      const nx = -shoulderToWristY / span, ny = shoulderToWristX / span;
+      const elbowT = (ey - start) / (wy - start);
+      const elbowBend = (jointX - ax - dx * elbowT) * nx + (jointY - ay - dy * elbowT) * ny;
+      const limit = Math.min(25, Math.hypot(dx, dy) * .48);
+      const bend = Math.max(-limit, Math.min(limit, elbowBend / Math.sin(Math.PI * elbowT)));
+      for (const row of rows) {
+        const y = row - pivotY, t = (y - start) / (wy - start);
+        const [a, b] = blend(root, end, t);
+        const center = y <= ey ? rootX + (ex - rootX) * t / elbowT : ex + (wx - ex) * (y - ey) / (wy - ey);
+        const x = ax + dx * t - a * center, offsetY = ay + dy * t - b * center;
+        const shift = bend * Math.sin(Math.PI * t);
+        neutral.push([a, b, 0, 0, x, offsetY]);
+        bent.push([a, b, 0, 0, x + nx * shift, offsetY + ny * shift]);
       }
-      bent.push(edge(m, y));
     }
-    if (elbowFlex) {
+    if (roundElbow) {
+      roundRows();
+    } else {
+      const upper = resting ? null : sleeveBone(0, 0, ex, ey, mount[4], mount[5], jointX, jointY);
+      const lower = resting ? null : sleeveBone(ex, ey, wx, wy, jointX, jointY, wristX, wristY);
+      for (const row of rows) {
+        const y = row - pivotY, t = (y - start) / (wy - start);
+        neutral.push(blend(root, end, t));
+        let m = blend(mount, palm, smooth(t));
+        if (!resting) {
+          m = blend(upper, lower, smooth((row - elbowY + 13) / 26));
+          m = blend(mount, m, smooth((row - rows[0]) / (elbowY + 6 - rows[0])));
+          m = blend(m, palm, smooth((row - cuffY + 20) / 20));
+        }
+        bent.push(edge(m, y));
+      }
+    }
+    if (elbowFlex && !roundElbow) {
       // Bow the sleeve toward the elbow on close keys. Move each band without
       // twisting it, so the fabric follows the bend without folding over itself.
       const elbow = neutral[rows.indexOf(elbowY)];
@@ -164,7 +193,7 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
         bent[i] = blend(bent[i], flexed, elbowFlex);
       }
     }
-    const minimumJacobian = .08 + .1 * elbowFlex;
+    const minimumJacobian = roundElbow ? .152 : .08 + .1 * elbowFlex;
     function valid(maps) {
       return strips.every((_, i) => fits(maps[i], maps[i + 1], rows[i] - pivotY,
         rows[i + 1] - pivotY, bounds?.[i] || fullWidth, minimumJacobian));
