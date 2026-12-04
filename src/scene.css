@@ -247,6 +247,16 @@
 :is(.left-arm-poses, .right-arm-poses) .continuous-sleeve { z-index: 5; mix-blend-mode: normal; }
 .continuous-left-arm .left-hand-poses .sleeve,
 .continuous-right-arm .right-hand-poses .sleeve { display: none; }
+/* The shared cuff is cut from the typing art. Leave its opening clear for the active palm. */
+.continuous-right-sleeve .joint-face .part {
+  clip-path: path('M0 0H94V126H80V94C75 93 72 89 68 85C63 81 54 87 49 93V126H0Z');
+}
+.continuous-right-arm .keyboard-right-arm .wrist {
+  clip-path: path('M51 89C56 84 63 82 68 84C71 87 74 90 78 93L94 102V126H0V115L54 99Z');
+}
+.continuous-right-arm .idle-right-arm > .arm-section {
+  clip-path: path('M46 108C47 103 49 98 54 97C57 96 60 99 64 100L79 108L94 115V126H43V114Z');
+}
 /* Keep the fitted left shoulder visible in front of the flower outfit's lower hair. */
 .show-left-shoulder .left-arm-poses { z-index: 6; }
 .continuous-right-arm .mouse-arm .wrist {
