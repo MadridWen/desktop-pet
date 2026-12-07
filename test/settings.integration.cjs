@@ -174,6 +174,17 @@ async function run() {
     await ui(`deskPet.setOptions({ characterPreset: 'red-butterfly' })`);
     console.log('PASS the individual right-hand import preview, cancel, save, preset isolation and stock sleeve restore');
 
+    const fixedToggle = "document.getElementById('fixed-right-arm')";
+    const fixedPreview = "!!document.querySelector('.scene.fixed-right-arm')";
+    await ui("document.getElementById('appearance-tab').click()");
+    await until('the fixed arm setting to be available', () => ui(`!${fixedToggle}.disabled && !${fixedToggle}.closest('label').hidden`));
+    await ui(`${fixedToggle}.click()`);
+    await until('fixed arm enabled in both windows', async () => (await state()).fixedRightArm &&
+      await ui(fixedPreview) && await petUi(fixedPreview));
+    await ui(`${fixedToggle}.click()`);
+    await until('fixed arm disabled in both windows', async () => !(await state()).fixedRightArm &&
+      !await ui(fixedPreview) && !await petUi(fixedPreview));
+
     dialog.showOpenDialog = async () => ({ canceled: false,
       filePaths: [path.join(assets, 'characters/red-butterfly/keyboard-hand.png')] });
     await ui(`document.getElementById('appearance-tab').click();

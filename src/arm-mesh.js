@@ -29,6 +29,35 @@ function sleeveBone(sx, sy, ex, ey, tx, ty, endX, endY, width = 1) {
   return [a, b, c, d, tx - a * sx - c * sy, ty - b * sx - d * sy];
 }
 
+// Red Butterfly uses the same projected arm lengths for typing and holding the mouse.
+const fixedUpperArm = 43;
+const fixedForearm = 55;
+const fixedPalmLength = 34;
+const minimumWristReach = 41;
+const maximumWristReach = fixedUpperArm + fixedForearm;
+
+function solveFixedArm(shoulder, fingertip, hand, heading) {
+  const { wristX, wristY, tipX, tipY } = hand;
+  const dx = tipX - wristX, dy = tipY - wristY;
+  const angle = heading - Math.atan2(dy, dx);
+  const scale = fixedPalmLength / Math.hypot(dx, dy);
+  const a = Math.cos(angle) * scale, b = Math.sin(angle) * scale;
+  const reachX = fingertip.x - shoulder.x - (a * dx - b * dy);
+  const reachY = fingertip.y - shoulder.y - (b * dx + a * dy);
+  const distance = Math.hypot(reachX, reachY);
+  const ux = distance > 1e-6 ? reachX / distance : 0;
+  const uy = distance > 1e-6 ? reachY / distance : 1;
+  const reach = Math.max(minimumWristReach, Math.min(maximumWristReach, distance));
+  const wrist = { x: shoulder.x + ux * reach, y: shoulder.y + uy * reach };
+  const along = (fixedUpperArm ** 2 - fixedForearm ** 2 + reach ** 2) / (2 * reach);
+  const bend = Math.sqrt(Math.max(0, fixedUpperArm ** 2 - along ** 2));
+  const elbow = { x: shoulder.x + ux * along - uy * bend, y: shoulder.y + uy * along + ux * bend };
+  return {
+    elbow, wrist,
+    palm: [a, b, -b, a, wrist.x - a * wristX + b * wristY, wrist.y - b * wristX - a * wristY]
+  };
+}
+
 function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capImage, resting = false) {
   // The resting mesh starts hidden and shares the enclosing arm's canvas.
   const { offsetWidth: width, offsetHeight: height } = container.parentElement;
@@ -233,3 +262,5 @@ function createSleeveMesh(container, image, pivotX, pivotY, elbowY, cuffY, capIm
     }
   };
 }
+
+if (typeof module !== 'undefined') module.exports = { solveFixedArm };

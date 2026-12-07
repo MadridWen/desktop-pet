@@ -155,6 +155,7 @@ function bindPercentRange(id, option) {
 const updateScale = bindPercentRange('scale', 'scale');
 const updateCharacterScale = bindPercentRange('character-scale', 'characterScale');
 const updateTypingSpeed = bindPercentRange('typing-speed', 'typingSpeed');
+const updateFixedRightArm = bindToggle('fixed-right-arm', 'fixedRightArm');
 
 async function editAppearance(job, success) {
   if (importing) return;
@@ -375,6 +376,10 @@ function update(state) {
   updateSettingsButton(state);
   get('keyboard-layout').value = state.keyboardLayout;
   get('character-preset').value = state.characterPreset;
+  updateFixedRightArm(state);
+  const fixedArmToggle = get('fixed-right-arm');
+  fixedArmToggle.closest('label').hidden = state.characterPreset !== 'red-butterfly';
+  fixedArmToggle.disabled = !supportsFixedRightArm(state);
 }
 
 get('outfit').addEventListener('change', async (event) => {

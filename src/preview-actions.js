@@ -33,7 +33,7 @@ function createPreviewPlayer(container, scene, onStop) {
     playing = true;
 
     if (action === 'typing') {
-      const keys = [9, 13, 7, 14];
+      const keys = container.querySelector('.fixed-right-arm') ? [13, 79, 81, 80] : [9, 13, 7, 14];
       scene.animate({ key: keys[0] });
       keys.slice(1).forEach((key, index) => later(scene.typingDuration((index + 1) * 275), () => scene.animate({ key })));
       later(scene.typingDuration(2100), stop);
