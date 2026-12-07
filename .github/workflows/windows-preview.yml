@@ -2,10 +2,10 @@ name: Windows test installer
 
 on:
   push:
-    branches: [preview/windows-b933bba]
+    branches: [preview/windows-fixed-arm-b732941]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: windows-preview-${{ github.sha }}
@@ -21,7 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: b732941e2b74c1e5a8425c08bc1b2135c9006431
           persist-credentials: false
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "b732941e2b74c1e5a8425c08bc1b2135c9006431"
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -31,7 +34,7 @@ jobs:
       - run: npm run build:native
       - name: Build Windows x64 installer
         run: |
-          file="BlossomDeskPet-${GITHUB_SHA:0:7}-win-x64-setup.exe"
+          file="BlossomDeskPet-b732941-win-x64-setup.exe"
           version="$(node -p 'require("./package.json").version')-test.${GITHUB_RUN_NUMBER}"
           npm exec -- electron-builder --win nsis --x64 --publish never \
             "-c.extraMetadata.version=$version" "-c.artifactName=$file"
@@ -52,35 +55,16 @@ jobs:
             input.stop();
             console.log("Windows x64 Electron loaded the input module");
           '
-      - name: Upload and verify draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Compute installer checksum
         run: |
-          set -euo pipefail
           cd dist
-          tag="windows-test-${GITHUB_SHA:0:12}"
           sha256sum "$INSTALLER" > SHA256SUMS.txt
-          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
-            test "$draft" = true
-            gh release upload "$tag" "$INSTALLER" SHA256SUMS.txt --clobber
-          else
-            gh release create "$tag" "$INSTALLER" SHA256SUMS.txt --draft --target "$GITHUB_SHA" \
-              --title "花影桌宠 · Windows x64 测试版 (${GITHUB_SHA:0:7})" \
-              --notes "包含隐私输入、角色造型、打盹唤醒和空闲采样优化。适用于 Windows 10 / 11 x64。"
-          fi
-
-          release=$(gh release view "$tag" --json databaseId,isDraft,url)
-          jq -e '.isDraft == true' <<< "$release"
-          id=$(jq -r .databaseId <<< "$release")
-          url=$(jq -r .url <<< "$release")
-          assets=$(gh api "repos/$GH_REPO/releases/$id/assets")
-          for file in "$INSTALLER" SHA256SUMS.txt; do
-            digest=$(sha256sum "$file" | cut -d' ' -f1)
-            size=$(wc -c < "$file")
-            jq -e --arg name "$file" --arg digest "sha256:$digest" --argjson size "$size" \
-              'any(.[]; .name == $name and .state == "uploaded" and .size == $size and .digest == $digest)' <<< "$assets"
-          done
-          echo "Verified draft $url"
-          cat SHA256SUMS.txt
-          echo "[Download the Windows x64 installer from the verified draft release]($url)" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: BlossomDeskPet-b732941-win-x64
+          path: |
+            dist/BlossomDeskPet-b732941-win-x64-setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
