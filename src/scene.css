@@ -379,7 +379,7 @@
   transform-origin: 50% var(--cut);
   transition: scale 75ms ease-out;
 }
-.scene:is(.click-primary, .click-secondary, .click-other) .wrist .mouse-hand {
+.scene:not(.fixed-right-arm):is(.click-primary, .click-secondary, .click-other) .wrist .mouse-hand {
   scale: 1 1.023;
 }
 

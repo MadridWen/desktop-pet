@@ -79,6 +79,7 @@ function loadConfig() {
     showSettingsButton: saved?.showSettingsButton !== false,
     scale: isPetScale(saved?.scale) ? saved.scale : 100,
     typingSpeed: isTypingSpeed(saved?.typingSpeed) ? saved.typingSpeed : 100,
+    fixedRightArm: saved?.fixedRightArm === true,
     privacyInput: saved?.privacyInput === true,
     ...loadOutfits(saved),
     deviceSetId: validDeviceSetId(saved?.deviceSetId) ? saved.deviceSetId : null,
@@ -493,6 +494,7 @@ function state() {
     showSettingsButton: config.showSettingsButton,
     scale: config.scale,
     typingSpeed: config.typingSpeed,
+    fixedRightArm: config.fixedRightArm,
     characterScale: outfit.characterScale,
     characterPreset: outfit.characterPreset,
     keyboardLayout: config.keyboardLayout,
@@ -943,7 +945,7 @@ function refreshTray() {
 
 function changeOptions(options, requestPermission = false) {
   const { enabled, hideOnFullscreen, privacyInput, clickThrough, showSettingsButton, scale, typingSpeed,
-    characterScale, keyboardLayout, characterPreset } = options || {};
+    characterScale, keyboardLayout, characterPreset, fixedRightArm } = options || {};
   const previous = config;
   const outfit = currentOutfit();
   const next = { ...previous, onboarded: true };
@@ -963,6 +965,7 @@ function changeOptions(options, requestPermission = false) {
   if (keyboardLayouts.includes(keyboardLayout)) next.keyboardLayout = keyboardLayout;
   if (isPetScale(scale)) next.scale = scale;
   if (isTypingSpeed(typingSpeed)) next.typingSpeed = typingSpeed;
+  if (typeof fixedRightArm === 'boolean') next.fixedRightArm = fixedRightArm;
 
   let bounds;
   if (next.scale !== previous.scale && pet) {

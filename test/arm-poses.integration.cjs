@@ -284,6 +284,41 @@ async function measurePoses() {
     await new Promise(requestAnimationFrame);
     return { sample: { x, y, width, height }, aligned, gripArtwork };
   };
+  window.measureFixedArm = async () => {
+    stage.classList.remove('grip-cuff-probe');
+    const state = { ...defaults, characterPreset: 'red-butterfly', appearanceVersion: 7, fixedRightArm: true };
+    scene.appearance(state);
+    await loadArmImages();
+    scene.setActive(true);
+    const matrices = [];
+    const contacts = [];
+    function sample(selector, x, y, target) {
+      const wrist = stage.querySelector(`${selector} > .wrist`);
+      const { a, b, c, d } = new DOMMatrix(getComputedStyle(wrist).transform);
+      matrices.push([a, b, c, d]);
+      contacts.push(hits(position(wrist, x, y), target));
+    }
+    for (const keyboardLayout of ['full', 'tkl']) {
+      for (const characterScale of [10, 100, 120]) {
+        scene.appearance({ ...state, keyboardLayout, characterScale });
+        const keys = keyboardLayout === 'full' ? [13, 79, 80, 81, 82, 89, 98] : [13, 79, 80, 81, 82];
+        for (const key of keys) {
+          scene.reset();
+          scene.animate({ key });
+          sample('.right-hand-poses .keyboard-right-arm', 73, 123, `[data-key="${key}"].is-pressed`);
+        }
+        scene.reset();
+        scene.animate({ moved: true });
+        sample('.mouse-arm', 25, 128, '.mouse');
+      }
+    }
+    const active = stage.querySelector('.scene').classList.contains('fixed-right-arm');
+    scene.appearance({ ...state, fixedRightArm: false });
+    const disabled = !stage.querySelector('.scene').classList.contains('fixed-right-arm');
+    scene.appearance({ ...state, placements: { 'mouse-hand': { x: 8, y: 0 } } });
+    const respectsPlacement = !stage.querySelector('.scene').classList.contains('fixed-right-arm');
+    return { active, disabled, respectsPlacement, contacts, matrices };
+  };
   return { poses: results, shoulders, restingPairs, gripSizes, blossomArmholesCovered, leftShoulderHairOrder };
 }
 
@@ -473,6 +508,12 @@ async function run() {
   const { width, height } = cuffImage.getSize();
   const pixelScale = width * height / (cuffSample.width * cuffSample.height);
   assert.ok(fabric > 10 * pixelScale && skin < 7 * pixelScale, `The shared cuff should contain fabric without a second wrist (${fabric} fabric, ${skin} skin pixels)`);
+  const fixed = await win.webContents.executeJavaScript('measureFixedArm()');
+  assert.ok(fixed.active && fixed.disabled && fixed.respectsPlacement, 'The fixed arm should toggle independently of appearance versions and respect adjusted artwork');
+  assert.ok(fixed.contacts.every(Boolean), 'The fixed arm should land on the measured keys and mouse at each tested scale');
+  for (const [a, b, c, d] of fixed.matrices) {
+    assert.ok(Math.abs(a - d) < 1e-6 && Math.abs(b + c) < 1e-6, 'Fixed arm palms may rotate and scale uniformly');
+  }
   const { samples, jump, returned, gripped } = await win.webContents.executeJavaScript(`(${measureHandoff})()`);
   assert.ok(samples.some(frame => frame.count > 1 && frame.visibleGrip), 'The handoff should sample overlapping hand cutouts');
   const detached = samples.filter(frame => !frame.fixed || frame.registration >= .06 || frame.minArea <= 0);

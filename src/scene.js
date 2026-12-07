@@ -7,6 +7,16 @@ function petImageUrl(part, state, raw = false) {
   return `pet-image://part/${part}?v=${state.imageVersions[part]}${raw ? '&raw=1' : ''}`;
 }
 
+function supportsFixedRightArm(state) {
+  if (state.characterPreset !== 'red-butterfly') return false;
+  const parts = ['body', 'keyboard-right-hand', 'idle-right-arm', 'mouse-hand'];
+  const body = state.placements?.body;
+  return parts.every(part => {
+    const point = state.placements?.[part];
+    return !state.custom.includes(part) && (point?.x ?? 0) === (body?.x ?? 0) && (point?.y ?? 0) === (body?.y ?? 0);
+  });
+}
+
 function createScene(container, previewMaxScale, imageUrl) {
   function armMarkup(pose, part) {
     const image = `<img class="part ${part}" data-part="${part}" alt="">`;
@@ -199,7 +209,7 @@ function createScene(container, previewMaxScale, imageUrl) {
   let keyTimer, idleTimer, typingFocusTimer, poseFrame, activeKey, activeHand, mouseTravel;
   let sceneActive = false, placementPose;
   let mouseEngaged = false, mouseProgress = 0, mouseX = 0, mouseY = 0;
-  let figureScale = 1, previewScale = 1, version;
+  let figureScale = 1, previewScale = 1, version, fixedRightArm = false;
   let typingSpeed = 100;
   const typingDuration = duration => duration * 100 / typingSpeed;
   let lookTime, slowLook = false;
@@ -428,6 +438,16 @@ function createScene(container, previewMaxScale, imageUrl) {
       pose.jointX, pose.jointY, pose.wristX, pose.wristY, pose.compact, { sleeveWidth: arm.bundledGrip ? .88 : 1 });
   }
 
+  function placeFixedArm(arm, point, heading) {
+    const { imported: rig, mount, pivotX, pivotY, sleeveHeight } = arm;
+    const hand = { wristX: rig.wristX - pivotX, wristY: sleeveHeight, tipX: rig.tipX - pivotX, tipY: rig.tipY - pivotY };
+    const fingertip = { x: point.x - arm.shoulderX, y: point.y - arm.shoulderY };
+    const { elbow, wrist, palm } = solveFixedArm({ x: mount[4], y: mount[5] }, fingertip, hand, heading);
+    arm.wrist.style.transform = `matrix(${palm})`;
+    arm.drawSleeve(rig, palm, mount, arm.sleevePart, arm.fittedShoulder, elbow.x, elbow.y, wrist.x, wrist.y);
+    arm.drawnPose = null;
+  }
+
   function armOpacity(element, opacity) {
     element.classList.toggle('pose-inactive', opacity === 0);
     element.style.opacity = opacity;
@@ -562,11 +582,12 @@ function createScene(container, previewMaxScale, imageUrl) {
     support.y -= Math.max(liftForNearKey(leftHand, leftY, left.contact, support.y),
       liftForNearKey(rightHand, right.y + keyOffset.y, right.contact * (1 - p), support.y));
     const weight = (1 - p) / Math.max(1, left.contact + right.contact);
+    const follow = {};
     for (const [axis, center, grip] of [['x', centerX, gripX], ['y', centerY, gripY]]) {
       const onKeys = (left[axis] + keyOffset[axis] - center) * left.contact +
         (right[axis] + keyOffset[axis] - center) * right.contact;
-      const follow = smallerBy * (onKeys * weight + (grip - center) * p) + figureScale * support[axis];
-      scene.style.setProperty('--follow-' + axis, `${follow}px`);
+      follow[axis] = smallerBy * (onKeys * weight + (grip - center) * p) + figureScale * support[axis];
+      scene.style.setProperty('--follow-' + axis, `${follow[axis]}px`);
     }
     if (!reducedMotion.matches) {
       const keyWeight = Math.max(1, left.contact + right.contact);
@@ -597,6 +618,20 @@ function createScene(container, previewMaxScale, imageUrl) {
     const gripping = handTarget(mouseHand, x, y, contact, support);
     const heading = typing.heading + (gripping.heading - typing.heading) * p;
     const mix = Math.max(0, Math.min(1, (p - .4) / .25));
+    if (fixedRightArm && !coveringEyes) {
+      // Map the desk contact point back through the character's exact transform.
+      const rx = (x - centerX - follow.x) / figureScale, ry = (y - centerY - follow.y) / figureScale;
+      const cos = Math.cos(lean), sin = Math.sin(lean);
+      const offset = offsetFor('keyboard-right-hand');
+      const point = { x: centerX + cos * rx + sin * ry - offset.x, y: centerY - sin * rx + cos * ry - offset.y };
+      rightKeyboardPoses.style.opacity = '';
+      armOpacity(rightIdle.element, 0);
+      armOpacity(rightHand.element, 1 - mix);
+      armOpacity(mouseHand.element, mix);
+      if (mix < 1) placeFixedArm(rightHand, point, heading);
+      if (mix > 0) placeFixedArm(mouseHand, point, heading);
+      return;
+    }
     const rightIdleOpacity = idleVisible && !rightIdle.image.hidden ? (1 - contact) * (1 - mix) : 0;
     if (!sharedRight.sleeve.hidden && !coveringEyes) {
       poseContinuousSleeve(sharedRight, typing, rightIdleOpacity, heading, mix, gripping);
@@ -931,6 +966,14 @@ function createScene(container, previewMaxScale, imageUrl) {
     positionRestingHands();
   }
 
+  function updateFixedArm(state) {
+    const enabled = state.fixedRightArm === true && supportsFixedRightArm(state);
+    if (fixedRightArm === enabled) return false;
+    fixedRightArm = enabled;
+    scene.classList.toggle('fixed-right-arm', enabled);
+    return true;
+  }
+
   const resize = () => {
     const fit = Math.min(container.clientWidth / scene.offsetWidth, container.clientHeight / scene.offsetHeight);
     scene.style.transform = 'translate(-50%, -50%) scale(' + fit * previewScale + ')';
@@ -1059,7 +1102,10 @@ function createScene(container, previewMaxScale, imageUrl) {
         scene.style.setProperty('--character-scale', figureScale);
         poseHands();
       }
-      if (state.appearanceVersion === version) return;
+      if (state.appearanceVersion === version) {
+        if (updateFixedArm(state)) poseHands();
+        return;
+      }
       version = state.appearanceVersion;
       const butterfly = state.characterPreset === 'red-butterfly';
       for (const arm of [leftHand, rightHand, mouseHand]) {
@@ -1102,6 +1148,7 @@ function createScene(container, previewMaxScale, imageUrl) {
         const url = partUrl(name, state);
         if (part.getAttribute('src') !== url) part.src = url;
       }
+      updateFixedArm(state);
       poseHands();
       updateBlink(state);
       positionCoveringArms(state);
