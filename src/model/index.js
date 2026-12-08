@@ -6,6 +6,8 @@ import { drawBackHair, drawFace, drawFan, drawRobe, palette } from './portrait.j
 
 const origin = { x: 235, y: 384 };
 const sceneWidth = 548, sceneHeight = 490;
+const fanSilhouette = { left: 43, right: 456 };
+const sceneCenter = 240;
 const leftShoulder = { x: 185, y: 290 };
 const rightShoulder = { x: 280, y: 290 };
 const intervals = [[83, 82, 78], [13, 9, 14]];
@@ -74,7 +76,15 @@ function createScene(container) {
     const wanted = activity ? clamp((activity.x-235)*.23,-35,33) : 0;
     const findPosition = (activity?.x ?? 235) - 235;
     const offset = scale < 1 ? (1-scale)*findPosition : 0;
-    shiftX = between(shiftX, wanted*scale + offset, approach(9));
+    let shift = wanted*scale + offset;
+    if (preset === 'sakura-fan') {
+      // Keep the fan and trailing ribbons in frame, including during a reach.
+      const margin = 7;
+      const left = origin.x + (fanSilhouette.left-origin.x)*scale;
+      const right = origin.x + (fanSilhouette.right-origin.x)*scale;
+      shift = clamp(shift, sceneCenter-sceneWidth/2+margin-left, sceneCenter+sceneWidth/2-margin-right);
+    }
+    shiftX = between(shiftX, shift, approach(9));
     useMouse = between(useMouse, Number(pointer), approach(12));
     asleep = between(asleep, Number(doze), approach(4));
     privacy = between(privacy, Number(covered), approach(13));
