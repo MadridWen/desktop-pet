@@ -2,32 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' pet-image:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>花影桌宠设置</title>
-  <link rel="stylesheet" href="scene.css">
-  <link rel="stylesheet" href="default-character.css">
   <link rel="stylesheet" href="settings.css">
-  <link rel="stylesheet" href="outfit-pack.css">
-  <link rel="stylesheet" href="calibration.css">
-  <link rel="stylesheet" href="import-review.css">
-  <link rel="stylesheet" href="sheet-import.css">
-  <link rel="stylesheet" href="placement-editor.css">
-  <script defer src="part-guides.js"></script>
-  <script defer src="keyboard.js"></script>
-  <script defer src="image-templates.js"></script>
-  <script defer src="arm-mesh.js"></script>
-  <script defer src="placement.js"></script>
-  <script defer src="scene.js"></script>
-  <script defer src="calibration.js"></script>
-  <script defer src="calibration-editor.js"></script>
+  <link rel="stylesheet" href="scene.css">
+  <script defer src="generated/model-scene.js"></script>
   <script defer src="preview-actions.js"></script>
-  <script defer src="import-review.js"></script>
-  <script defer src="outfit-pack-ui.js"></script>
-  <script defer src="sheet-layout.js"></script>
-  <script defer src="sheet-template.js"></script>
-  <script defer src="sheet-import-ui.js"></script>
-  <script defer src="placement-editor.js"></script>
   <script defer src="settings.js"></script>
 </head>
 <body>
@@ -117,80 +98,28 @@
               <button type="submit" class="outlined" disabled>另存当前造型</button>
             </form>
             <div class="outfit-pack-actions">
-              <button id="placement-open" type="button" class="outlined" disabled>微调部件位置</button>
-              <button id="import-outfit-pack" type="button" class="outlined" disabled>导入造型包</button>
-              <button id="export-outfit-pack" type="button" class="outlined" disabled>导出造型包</button>
+              <button id="import-outfit-pack" type="button" class="outlined" disabled>导入造型配置</button>
+              <button id="export-outfit-pack" type="button" class="outlined" disabled>导出造型配置</button>
             </div>
-            <p class="detail">角色素材和人物大小会随造型保存。键盘和鼠标由所有造型共用。</p>
           </div>
           <div class="settings-group">
-            <h2>角色素材</h2>
+            <h2>内置角色</h2>
             <div class="appearance-selector">
               <label for="character-preset">角色套装</label>
-              <select id="character-preset" disabled>
-                <option value="blossom">花影</option>
-                <option value="red-butterfly">红蝶</option>
-              </select>
-            </div>
-            <fieldset class="import-modes" id="import-modes" aria-label="角色素材导入方式">
-              <label>
-                <input id="import-mode-sheet" type="radio" name="import-mode" aria-controls="sheet-mode" checked>
-                <span>整张素材图导入</span>
-              </label>
-              <label>
-                <input id="import-mode-parts" type="radio" name="import-mode" aria-controls="parts-mode">
-                <span>逐个部件导入</span>
-              </label>
-            </fieldset>
-            <div id="sheet-mode" class="import-sheet">
-              <p class="detail">将长图模板和提示词一起交给生图工具。使用透明背景或纯白底，部件之间留出空隙。</p>
-              <div class="appearance-selector">
-                <label for="sheet-format">长图布局</label>
-                <select id="sheet-format">
-                  <option value="standard">9 部件（原版布局）</option>
-                  <option value="idle">11 部件（含空闲双臂）</option>
-                </select>
-              </div>
-              <div class="import-sheet-actions">
-                <button id="sheet-import" type="button" class="primary" disabled>选择素材图</button>
-                <button id="sheet-export-template" type="button" class="outlined" disabled>导出长图模板</button>
-                <button id="sheet-copy-prompt" type="button" class="outlined" disabled>复制整图提示词</button>
-              </div>
-            </div>
-            <div id="parts-mode" hidden>
-              <p class="detail">建议使用透明 PNG。制作闭眼图时，只编辑睁眼原图的眼睛区域。</p>
-              <ul class="parts" id="character-parts"></ul>
-            </div>
-          </div>
-          <div class="settings-group">
-            <h2>素材校准</h2>
-            <div class="calibration-select">
-              <label for="character-calibration-part">自定义素材</label>
-              <select id="character-calibration-part" disabled></select>
-              <button id="character-calibration-open" class="outlined" type="button" disabled>校准定位点</button>
+              <select id="character-preset" disabled></select>
             </div>
           </div>
         </section>
 
         <section class="settings-panel" id="device-panel" role="tabpanel" aria-labelledby="device-tab" tabindex="0" hidden>
           <div class="settings-group">
-            <h2>键鼠素材</h2>
+            <h2>键盘布局</h2>
             <div class="appearance-selector">
-              <label for="keyboard-layout">键盘布局</label>
-              <select id="keyboard-layout" aria-describedby="keyboard-image-detail" disabled>
+              <label for="keyboard-layout">物理配列</label>
+              <select id="keyboard-layout" disabled>
                 <option value="full">全尺寸（104 键）</option>
                 <option value="tkl">无数字小键盘（87 键）</option>
               </select>
-            </div>
-            <p class="detail" id="keyboard-image-detail">键鼠请使用正俯视图，两种键盘布局分别保存图片。</p>
-            <ul class="parts" id="device-parts"></ul>
-          </div>
-          <div class="settings-group">
-            <h2>素材校准</h2>
-            <div class="calibration-select">
-              <label for="device-calibration-part">自定义素材</label>
-              <select id="device-calibration-part" disabled></select>
-              <button id="device-calibration-open" class="outlined" type="button" disabled>校准定位点</button>
             </div>
           </div>
         </section>
@@ -250,164 +179,5 @@
     </div>
     <p id="feedback" role="status"></p>
   </main>
-  <dialog id="placement-editor" aria-labelledby="placement-title">
-    <header class="placement-header">
-      <h2 id="placement-title">微调部件位置</h2>
-      <p id="placement-outfit" class="detail"></p>
-    </header>
-    <div class="placement-panes">
-      <div id="placement-stage" tabindex="0" role="group" aria-label="部件位置预览" aria-describedby="placement-help">
-        <div id="placement-scene"></div>
-        <div id="placement-selection" aria-hidden="true"></div>
-      </div>
-      <div class="placement-controls">
-        <label for="placement-part">编辑部件</label>
-        <select id="placement-part"></select>
-        <p id="placement-scope" class="detail"></p>
-        <fieldset class="placement-offsets">
-          <legend>偏移量（px）</legend>
-          <label>横向 <input type="number" id="placement-x" step="1"></label>
-          <label>纵向 <input type="number" id="placement-y" step="1"></label>
-        </fieldset>
-        <button type="button" class="quiet" id="placement-reset">重置当前部件</button>
-        <label for="placement-pose">预览姿势</label>
-        <select id="placement-pose">
-          <option value="idle">双手空闲</option>
-          <option value="typing">打字</option>
-          <option value="mouse">握鼠标</option>
-        </select>
-        <label class="placement-option"><input type="checkbox" id="placement-blink"> 闭眼</label>
-        <label class="placement-option"><input type="checkbox" id="placement-zoom"> 放大局部</label>
-      </div>
-    </div>
-    <p id="placement-help" class="detail">拖动预览中的部件。重叠时先从列表选择，再拖动。点击预览后可用方向键移动 1 px，按住 Shift 移动 10 px。</p>
-    <p id="placement-message" role="status"></p>
-    <div class="placement-actions">
-      <button type="button" class="outlined" id="placement-cancel">取消</button>
-      <button type="button" class="primary" id="placement-save">保存位置</button>
-    </div>
-  </dialog>
-  <dialog id="image-review" aria-labelledby="image-review-title">
-    <h2 id="image-review-title">导入预览</h2>
-    <p id="image-review-file" class="detail"></p>
-    <div class="image-review-panes">
-      <section>
-        <h3 id="image-review-source-label">待导入图片</h3>
-        <div class="image-review-art">
-          <img id="image-review-source" alt="待导入的部件">
-          <div id="image-eye-stage" hidden>
-            <img id="image-open-head" alt="睁眼头图">
-            <img id="image-eye-difference" alt="" aria-hidden="true">
-            <button type="button" class="eye-region" aria-label="画面左眼选区"></button>
-            <button type="button" class="eye-region" aria-label="画面右眼选区"></button>
-          </div>
-        </div>
-        <div id="image-eye-tools" hidden>
-          <label for="image-eye-size">选区大小</label>
-          <input type="range" id="image-eye-size" min="60" max="150" step="5" value="100">
-          <p class="detail">粉色标出两张图的差异。拖动眼框覆盖双眼，或聚焦眼框后用方向键微调。只保存框内的变化。</p>
-        </div>
-      </section>
-      <section>
-        <h3>装到桌宠上</h3>
-        <div id="image-review-scene"></div>
-        <div class="image-review-actions" aria-label="试播桌宠动作">
-          <button type="button" class="outlined" data-action="typing">打字</button>
-          <button type="button" class="outlined" data-action="mouse">握鼠标</button>
-          <button type="button" class="outlined" data-action="blink">眨眼</button>
-          <button type="button" class="outlined" data-action="cover">捂眼</button>
-        </div>
-      </section>
-    </div>
-    <p id="image-review-message" class="detail" role="status"></p>
-    <div class="image-review-footer">
-      <button id="image-review-cancel" type="button" class="outlined" autofocus>取消</button>
-      <button id="image-review-save" type="button" class="primary">确认导入</button>
-    </div>
-  </dialog>
-  <dialog id="sheet-dialog" aria-labelledby="sheet-title">
-    <h2 id="sheet-title">裁剪长图</h2>
-    <p id="sheet-guidance" role="status" hidden></p>
-    <section id="sheet-crop-step">
-      <p class="detail" id="sheet-file"></p>
-      <div class="sheet-crop-layout">
-        <div class="sheet-board-area">
-          <div id="sheet-crop-stage" aria-label="原图裁剪区域">
-            <img id="sheet-source" alt="待裁剪的素材长图" draggable="false">
-            <div id="sheet-regions"></div>
-          </div>
-        </div>
-        <div class="sheet-crop-controls">
-          <label for="sheet-part">当前部件</label>
-          <select id="sheet-part"></select>
-          <div id="sheet-crop-preview"><canvas aria-label="所选部件裁剪效果"></canvas></div>
-          <p class="detail">拖动选框移动部件范围，拖动边缘圆点调整大小。方向键微调，按住 Shift 加快。</p>
-          <fieldset class="sheet-coordinates">
-            <legend>裁剪范围（像素）</legend>
-            <label>左 <input id="sheet-x" type="number" step="1"></label>
-            <label>上 <input id="sheet-y" type="number" step="1"></label>
-            <label>宽 <input id="sheet-width" type="number" step="1"></label>
-            <label>高 <input id="sheet-height" type="number" step="1"></label>
-          </fieldset>
-          <button id="sheet-reset" type="button" class="quiet">重置当前选框</button>
-          <label class="sheet-background-option"><input id="sheet-remove-background" type="checkbox" checked> 清理背景和相邻部件</label>
-        </div>
-      </div>
-    </section>
-    <section id="sheet-preview-step" hidden>
-      <div id="sheet-preview" aria-label="长图组装效果"></div>
-      <div id="sheet-play" class="image-review-actions" role="group" aria-label="试播长图造型">
-        <button type="button" class="outlined" data-action="typing">打字</button>
-        <button type="button" class="outlined" data-action="mouse">握鼠标</button>
-        <button type="button" class="outlined" data-action="blink">眨眼</button>
-      </div>
-      <label class="sheet-name-label">新造型名称 <input id="sheet-name" type="text" maxlength="32" required></label>
-      <label><input id="sheet-devices" type="checkbox"> 用长图中的键盘和鼠标替换共享设备</label>
-      <p id="sheet-warnings" class="detail" role="status"></p>
-    </section>
-    <p id="sheet-status" role="status"></p>
-    <div class="sheet-footer">
-      <button id="sheet-cancel" class="quiet" type="button">取消</button>
-      <button id="sheet-back" class="outlined" type="button" hidden>返回裁剪</button>
-      <button id="sheet-next" class="primary" type="button">预览桌宠</button>
-      <button id="sheet-apply" class="primary" type="button" hidden>导入为新造型</button>
-    </div>
-  </dialog>
-  <dialog id="calibration-editor" aria-labelledby="calibration-title">
-    <h2 id="calibration-title"></h2>
-    <p id="calibration-instruction" class="detail"></p>
-    <div class="calibration-panes">
-      <figure><figcaption>原图定位点</figcaption><div id="calibration-source" class="calibration-board">
-        <canvas aria-hidden="true"></canvas>
-        <button type="button" class="calibration-marker"></button>
-        <button type="button" class="calibration-marker"></button>
-      </div></figure>
-      <figure><figcaption>对齐效果</figcaption><div id="calibration-result" class="calibration-board"><canvas aria-label="校准后的素材与标准定位点"></canvas></div></figure>
-    </div>
-    <p class="detail">拖动原图上的标记；也可用 Tab 选中标记并按方向键微调。</p>
-    <p id="calibration-message" role="status"></p>
-    <div class="calibration-actions">
-      <button type="button" id="calibration-default" class="quiet">重置定位点</button>
-      <button type="button" id="calibration-cancel" class="outlined">取消</button>
-      <button type="button" id="calibration-save" class="primary">保存校准</button>
-    </div>
-  </dialog>
-  <dialog id="outfit-pack-review" aria-labelledby="pack-title" aria-describedby="pack-summary">
-    <form>
-      <h2 id="pack-title">造型包预览</h2>
-      <p class="detail" id="pack-summary"></p>
-      <div id="pack-preview" aria-label="导入后的桌宠"></div>
-      <label id="pack-name-row" for="pack-name">新造型名称
-        <input id="pack-name" type="text" maxlength="32" required>
-      </label>
-      <label><input id="pack-devices" type="checkbox" aria-describedby="pack-device-detail"> 同时替换所有造型共用的键盘和鼠标</label>
-      <p class="detail" id="pack-device-detail"></p>
-      <p id="pack-feedback" role="status"></p>
-      <div class="panel-actions">
-        <button id="pack-cancel" type="button" class="outlined">取消</button>
-        <button id="pack-apply" type="submit" class="primary">导入为新造型</button>
-      </div>
-    </form>
-  </dialog>
 </body>
 </html>

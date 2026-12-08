@@ -107,8 +107,10 @@ async function runDesktop() {
       await command('ordinary');
       await command('password');
       await until('password focus', async () => (await getState()).eyesCovered);
-      await wait(1500);
-      assert.equal(await pet.webContents.executeJavaScript("document.querySelector('.scene').classList.contains('covering-eyes')"), true);
+      const pose = () => pet.webContents.executeJavaScript("document.querySelector('#stage').dataset.pose");
+      await until('cover-eyes pose', async () => await pose() === 'cover');
+      await wait(1000);
+      assert.equal(await pose(), 'cover');
       await command('ordinary');
       await until('release on ordinary focus', async () => !(await getState()).eyesCovered);
     }

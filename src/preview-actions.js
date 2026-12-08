@@ -1,18 +1,15 @@
 'use strict';
 
 // Drive the same local renderer as live input. No sample event leaves this scene.
-function createPreviewPlayer(container, scene, onStop) {
+function createPreviewPlayer(scene, onStop) {
   const timers = [];
   let playing = false;
-  let blink;
 
   function stop() {
     if (!playing) return;
     playing = false;
     for (const timer of timers) clearTimeout(timer);
     timers.length = 0;
-    blink?.cancel();
-    blink = null;
     scene.setCoverEyes(false);
     scene.reset();
     onStop?.();
@@ -24,7 +21,6 @@ function createPreviewPlayer(container, scene, onStop) {
 
   function play(action) {
     if (!['typing', 'mouse', 'blink', 'cover'].includes(action)) return false;
-    if (action === 'blink' && !container.querySelector('.eye-blink')?.getAttribute('src')) return false;
     stop();
     scene.setActive(true);
     scene.setDozing(false);
@@ -49,12 +45,7 @@ function createPreviewPlayer(container, scene, onStop) {
       scene.setCoverEyes(true);
       later(1300, stop);
     } else {
-      blink = container.querySelector('.head-frame').animate([
-        { '--eye-closure': '0' },
-        { '--eye-closure': '1', offset: .26 },
-        { '--eye-closure': '1', offset: .66 },
-        { '--eye-closure': '0' }
-      ], { duration: 650, easing: 'ease-in-out' });
+      scene.blink();
       later(680, stop);
     }
     return true;
