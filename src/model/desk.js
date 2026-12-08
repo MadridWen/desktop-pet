@@ -51,7 +51,7 @@ export function createDesk(scene) {
       };
     }
     for (const [id, key] of keys) keyPositions.set(id, toLocal(key,.5));
-    const point = toLocal(mouse,.81);
+    const point = toLocal(mouse,.75);
     if (point) grip = { x: point.x-vector.x, y: point.y-vector.y };
   }
 

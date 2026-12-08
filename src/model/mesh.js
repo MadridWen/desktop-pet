@@ -73,12 +73,13 @@ function bindBone(a,b) {
   return { x:a.x,y:a.y, tx:dx/length,ty:dy/length,length };
 }
 
-function skinBinding(tex, grid, anchors, cross, flips = false) {
+function skinBinding(tex, grid, anchors, cross, flips = false, mountSide = 0) {
   const [shoulder,elbow,wrist,tip] = anchors.map(([u,v])=>({ x:u*tex.w,y:v*tex.h }));
   const src = [bindBone(shoulder,elbow),bindBone(elbow,wrist),bindBone(wrist,tip)];
   for(const p of grid.vertices) {
     const upperToLower = smooth((p.v-anchors[1][1]+.14)/.28);
     const hand = smooth((p.v-anchors[2][1]+.04)/.08);
+    p.mountWeight = mountSide ? (1-smooth((p.v-.045)/.24))*.86 : 0;
     p.bindings = src.map((b,i)=>{
       const x = p.u*tex.w-b.x, y = p.v*tex.h-b.y;
       return {
@@ -88,18 +89,28 @@ function skinBinding(tex, grid, anchors, cross, flips = false) {
       };
     });
   }
-  return { tex, grid };
+  return { tex, grid, mountSide };
 }
 
 function drawSkinned(ctx, skin, shoulder, elbow, wrist, angle, handLength) {
   const fingers = { x:wrist.x+Math.sin(angle)*handLength,y:wrist.y+Math.cos(angle)*handLength };
   const dest = [bindBone(shoulder,elbow),bindBone(elbow,wrist),bindBone(wrist,fingers)];
+  const mountX = skin.mountSide * .21;
+  const mountY = Math.sqrt(1 - mountX * mountX);
   drawGrid(ctx,skin.tex,skin.grid,p=>{
     let x=0,y=0;
     for(const [i,b] of dest.entries()) {
       const {along,across,weight} = p.bindings[i];
       x += (b.x+b.tx*(along*b.length)-b.ty*across)*weight;
       y += (b.y+b.ty*(along*b.length)+b.tx*across)*weight;
+    }
+    if (p.mountWeight) {
+      const { along, across } = p.bindings[0];
+      const down = along * dest[0].length;
+      const mx = shoulder.x + mountX * down - mountY * across;
+      const my = shoulder.y + mountY * down + mountX * across;
+      x += (mx - x) * p.mountWeight;
+      y += (my - y) * p.mountWeight;
     }
     p.x=x;
     p.y=y;

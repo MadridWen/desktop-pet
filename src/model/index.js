@@ -1,4 +1,4 @@
-import { solveArm } from './arm-ik.js';
+import { solveArm, mouseReach } from './arm-ik.js';
 import { defaultPreset, isPreset } from '../presets.js';
 import { createDesk } from './desk.js';
 import { loadCharacter, paintUnderlay, paintHead, paintRiggedArm } from './layers.js';
@@ -25,7 +25,7 @@ function createScene(container, previewMaxScale) {
   let active=false, frameId=0, lastFrame=0, time=0, revision=0, model=null;
   let preset=defaultPreset, layout='full', size=1, previewSize=1, speed=1, pixelRatio=1;
   let covered=false, doze=false, privacy=0, asleep=0, blendMouse=0, dx=0, dy=0, gazeX=0, gazeY=0;
-  let mouseX=0,mouseY=0, pointerX=0,pointerY=0,click=0,scroll=0;
+  let mouseX=0,mouseY=0, pointerX=0,pointerY=0,click=0,scroll=0,lean=0;
   let typingEnds=0,pointerEnds=0,clickEnds=0,scrollEnds=0;
   let keyTarget=null,pressed=0,handIndex=0,alternate=0;
   let blinkAt=-1,nextBlink=3.8, sampleBlink=-1;
@@ -68,6 +68,7 @@ function createScene(container, previewMaxScale) {
     ctx.save();
     ctx.translate(origin.x+dx,origin.y+dy);
     ctx.scale(size,size);
+    ctx.rotate(lean);
     ctx.translate(-origin.x,-origin.y);
     drawLayer();
     ctx.restore();
@@ -84,18 +85,30 @@ function createScene(container, previewMaxScale) {
     asleep=between(asleep,Number(doze),step(5));
     const targetMouse=desk.updatePointer(pointerX,pointerY,covered||time>=clickEnds?0:click,covered||time>=scrollEnds?0:scroll);
     const activity=type?keyTarget:aimingMouse?targetMouse:null;
-    const rest=activity??origin;
-    const reachX=activity ? clamp((rest.x-origin.x)*.27,-32,30) : 0;
-    const reachY=activity ? clamp((rest.y-origin.y)*.14,-6,8) : 0;
     const miniature=Math.max(0,1-size);
-    let wantX=reachX*size+miniature*(rest.x-origin.x);
-    // The fan sits outside the hair, so reserve room for it on a far-right reach.
+    const boardTarget=type ? keyTarget : origin;
+    const typingX=clamp((boardTarget.x-origin.x)*.27,-32,30)*size + miniature*(boardTarget.x-origin.x);
+    const typingY=clamp((boardTarget.y-origin.y)*.14,-6,8)*size + miniature*(boardTarget.y-origin.y);
+    lean=-blendMouse*.094;
+    const cos=Math.cos(lean), sin=Math.sin(lean);
+    const gripLength=model?.gripLength ?? 24;
+    const gripWrist={ x:targetMouse.x, y:targetMouse.y-gripLength*size };
+    const smallX=miniature*(targetMouse.x-origin.x), smallY=miniature*(targetMouse.y-origin.y);
+    const shoulderHome = model?.shoulders[0] ?? { x:130,y:237 };
+    const sx=shoulderHome.x-origin.x, sy=shoulderHome.y-origin.y;
+    const neutralShoulder={
+      x:origin.x+(sx*cos-sy*sin)*size+smallX,
+      y:origin.y+(sx*sin+sy*cos)*size+smallY
+    };
+    const comfortableReach=((model?.upper??51)+(model?.lower??49))*.79*size;
+    const shift=mouseReach(neutralShoulder,gripWrist,comfortableReach);
+    let wantX=between(typingX,smallX+shift.x,blendMouse);
     const xMax=preset==='sakura-fan'?325:314;
     const xMin=preset==='sakura-fan'?56:72;
     wantX=clamp(wantX,3-(origin.x+(xMin-origin.x)*size),335-(origin.x+(xMax-origin.x)*size));
-    dx=between(dx,wantX,step(9));
-    dy=between(dy,reachY*size+miniature*(rest.y-origin.y),step(9));
-    gazeX=between(gazeX,activity?clamp((rest.x-origin.x)/100,-1,1):0,step(11));
+    dx=between(dx,wantX,step(11));
+    dy=between(dy,between(typingY,smallY+shift.y,blendMouse),step(11));
+    gazeX=between(gazeX,activity?clamp((activity.x-origin.x)/100,-1,1):0,step(11));
     gazeY=between(gazeY,activity?.y>origin.y ? .82 : 0,step(11));
     if (time>=nextBlink) { blinkAt=time;nextBlink=time+3.6+Math.random()*2.4; }
     const auto=clamp(1-Math.abs(time-blinkAt-.106)/.106,0,1);
@@ -117,26 +130,28 @@ function createScene(container, previewMaxScale) {
       paintHead(front,model,headMotion);
       for (const [i,home] of model.shoulders.entries()) {
         const side=i?1:-1;
-        const shoulder={x:home.x+gazeX*2.5,y:home.y+breathe+side*gazeX*2.25};
+        const shoulder={x:home.x,y:home.y+breathe};
         const atKey=type&&handIndex===i;
         const normal=atKey?keyTarget:desk.rest(i);
         const tap=atKey?Math.sin(Math.PI*clamp((typingEnds-time)*speed/.475,0,1))*2.6:0;
-        const baseAngle=clamp((normal.x-shoulder.x)*.0043,-.52,.52);
         const grip=i?0:blendMouse;
-        const handLength=between(model.palm,model.arms[2]?model.palm*.74:model.palm*.84,grip);
-        const aim=between(baseAngle,.025,grip);
-        const targetX=between(normal.x,targetMouse.x,grip)-Math.sin(aim)*handLength*size;
-        const targetY=between(normal.y+tap,targetMouse.y,grip)-Math.cos(aim)*handLength*size;
+        const baseAngle=clamp((normal.x-shoulder.x-dx)*.0043,-.44,.45);
+        const aim=between(baseAngle,0,grip);
+        const targetX=between(normal.x-Math.sin(baseAngle)*model.palm*size,gripWrist.x,grip);
+        const targetY=between(normal.y+tap-Math.cos(baseAngle)*model.palm*size,gripWrist.y,grip);
         const cover=model.coverPoints?.[i]??{
           x:model.head.rect[0]+model.head.rect[2]*model.head.eyes[i][0],
           y:model.head.rect[1]+model.head.rect[3]*model.head.eyes[i][1]+19
         };
-        const wakeX=origin.x+(targetX-origin.x-dx)/size;
-        const wakeY=origin.y+(targetY-origin.y-dy)/size;
+        const tx=(targetX-origin.x-dx)/size, ty=(targetY-origin.y-dy)/size;
+        const wakeX=origin.x+tx*cos+ty*sin;
+        const wakeY=origin.y-tx*sin+ty*cos;
         arms[i].x=between(arms[i].x,between(wakeX,cover.x,privacy),step(15*speed));
         arms[i].y=between(arms[i].y,between(wakeY,cover.y+breathe,privacy),step(15*speed));
-        const bones=solveArm(shoulder,arms[i],{x:side,y:.32},model.upper,model.lower);
-        const heading=between(aim,side*3.03,privacy);
+        // Typing and mouse poses keep their anatomical elbow side through the handoff.
+        const bend=privacy>.48 ? {x:side,y:.32} : -side;
+        const bones=solveArm(shoulder,arms[i],bend,model.upper,model.lower);
+        const heading=between(aim+lean,side*3.03,privacy);
         paintRiggedArm(front,model,i,shoulder,bones,heading,grip);
       }
     });

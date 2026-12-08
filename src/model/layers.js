@@ -1,5 +1,6 @@
 import { makeGrid, region, drawGrid, skinBinding, drawSkinned } from './mesh.js';
 import atlas from './sakura-atlas.json';
+import { atlasHand, paintedGrip, paintHand, splitTypingHand } from './grip.js';
 
 const builtIn = '../assets/';
 const rootArt = builtIn + 'characters/';
@@ -16,6 +17,7 @@ function load(source) {
 }
 
 const blossom = {
+  id: 'blossom',
   folder:builtIn,
   head:[72,58,200,224],
   eyes:[[.368,.571],[.603,.563]],
@@ -24,20 +26,20 @@ const blossom = {
   arms:[
     ['keyboard-right-hand',[[.20,.06],[.31,.48],[.64,.73],[.84,.94]],.48],
     ['keyboard-hand',[[.29,.06],[.36,.47],[.54,.71],[.61,.94]],.48],
-    ['mouse-hand',[[.20,.06],[.30,.49],[.62,.73],[.71,.94]],.46,true]
   ]
 };
 const butterfly = {
+  id: 'red-butterfly',
   folder:rootArt+'red-butterfly/',
   head:[72,58,200,172],
   eyes:[[.40,.687],[.607,.687]],
   body:[104,209,136,138],
   hair:[88,146,228,152],
-  shoulders:[{ x:129,y:235 },{ x:218,y:234 }],
+  shoulders:[{ x:130,y:237 },{ x:215,y:236 }],
+  mountShoulders: true,
   arms:[
     ['keyboard-right-hand',[[.22,.06],[.16,.48],[.42,.74],[.70,.94]],.245],
     ['keyboard-hand',[[.70,.06],[.63,.48],[.44,.72],[.29,.94]],.245,true],
-    ['mouse-hand',[[.21,.065],[.37,.47],[.70,.73],[.80,.94]],.23,true]
   ]
 };
 const sakura = {
@@ -59,20 +61,24 @@ function paint(ctx, tex, box) {
   ctx.drawImage(tex.image,tex.x,tex.y,tex.w,tex.h,...box);
 }
 
-function rigArm(tex,anchors,cross,flip) {
+function rigArm(tex,anchors,cross,flip,mountSide) {
   const grid = makeGrid(6,10,[],[anchors[1][1],anchors[2][1]]);
-  return skinBinding(tex,grid,anchors,cross,flip);
+  return skinBinding(tex,grid,anchors,cross,flip,mountSide);
 }
 
 function legacyModel(config, textures) {
   const { head, eyes, body, hair, shoulders } = config;
   const headTexture = textures['head'];
+  const right = splitTypingHand(config.id,textures['keyboard-right-hand']);
   return {
     head:{ tex: headTexture,blink:textures['eye-blink'],rect:head,eyes,mesh:makeGrid(7,9),pivotY: head[1]+head[3]*.73 },
     body: { tex:textures.body,rect:body },
     hair: hair ? {tex:textures['hair-back'],rect:hair, mesh:makeGrid(6,7)} : null,
-    shoulders, upper:51,lower:49, palm:26,
-    arms:config.arms.map(([key,points,cross,flip])=>rigArm(textures[key],points,cross,flip))
+    shoulders, upper:51,lower:49, palm:26, gripLength:24,
+    grip:paintedGrip(config.id,textures['mouse-hand']),
+    hands:[right.hand,null],
+    arms:config.arms.map(([key,points,cross,flip],i)=>
+      rigArm(i ? textures[key] : right.sleeve,points,cross,flip,config.mountShoulders ? (i ? 1 : -1) : 0))
   };
 }
 
@@ -92,7 +98,7 @@ function textureAtlas(image) {
 
 let filteredSakuraAtlas;
 
-function atlasModel(image) {
+function atlasModel(image, gripImage) {
   const art=filteredSakuraAtlas??=textureAtlas(image);
   const tex=Object.fromEntries(Object.entries(atlas.regions).map(([name,rect])=>[name,region(art,rect)]));
   const { eyes, head, body, hair, fan, shoulders } = sakura;
@@ -109,14 +115,15 @@ function atlasModel(image) {
       outline:[[.24,0],[.76,0],[.885,.13],[.92,.23],[.82,.40],[.76,.54],[.78,.70],[.90,1],
         [.075,1],[.22,.70],[.24,.54],[.18,.40],[.08,.23],[.13,.12]]
     }, hair: {tex:tex.hair,rect:contain(tex.hair,hair),mesh:makeGrid(7,8)},
-    fan: {tex:tex.fan,rect:contain(tex.fan,fan)}, shoulders,coverPoints,upper:51,lower:49,palm:25,
+    fan: {tex:tex.fan,rect:contain(tex.fan,fan)}, shoulders,coverPoints,upper:51,lower:49,palm:25,gripLength:23,
+    grip:paintedGrip('sakura-fan',region(gripImage)), gripOverCuff:true,
     arms:[rigArm(tex.sleeve,sleeveAnchors,53/tex.sleeve.w,true),rigArm(tex.sleeve,sleeveAnchors,53/tex.sleeve.w,false)],
-    hand:tex.hand
+    hands:[atlasHand(tex.hand,true),atlasHand(tex.hand,false)]
   };
 }
 
 export async function loadCharacter(id) {
-  if (id==='sakura-fan') return atlasModel(await load(rootArt+'sakura-fan/atlas.png'));
+  if (id==='sakura-fan') return atlasModel(...await Promise.all([load(rootArt+'sakura-fan/atlas.png'),load(builtIn+'mouse-hand.png')]));
   const config = id==='red-butterfly' ? butterfly : blossom;
   const parts = ['head','body','eye-blink','keyboard-right-hand','keyboard-hand','mouse-hand'];
   if (config.hair) parts.push('hair-back');
@@ -196,26 +203,12 @@ export function paintHead(ctx, model, motion) {
 }
 
 export function paintRiggedArm(ctx, model, index, shoulder, pose, heading, mouseMix) {
-  const {elbow,wrist} = pose;
-  const normal=model.arms[index];
-  if (!index && model.arms[2] && mouseMix>.01) {
-    const gripBlend=Math.min(1,Math.max(0,(mouseMix-.36)/.44));
-    ctx.save();
-    ctx.globalAlpha *= 1-gripBlend;
-    if(gripBlend<1) drawSkinned(ctx,normal,shoulder,elbow,wrist,heading,model.palm);
-    ctx.restore();
-    ctx.save();
-    ctx.globalAlpha *= gripBlend;
-    drawSkinned(ctx,model.arms[2],shoulder,elbow,wrist,heading,model.palm*.74);
-    ctx.restore();
-  } else drawSkinned(ctx,normal,shoulder,elbow,wrist,heading,model.palm);
-  if (model.hand) {
-    const tex=model.hand, w=18, h=w/tex.w*tex.h;
-    ctx.save();
-    ctx.translate(wrist.x,wrist.y);
-    ctx.rotate(-heading);
-    ctx.scale(index?1:-1,1-mouseMix*.17);
-    paint(ctx,tex,[-w*.59,-4,w,h]);
-    ctx.restore();
-  }
+  const { elbow, wrist } = pose;
+  const grip = !index ? Math.max(0, Math.min(1, (mouseMix - .49) / .32)) : 0;
+  const hand = model.hands[index];
+  paintHand(ctx, hand, wrist, heading, model.palm, 1 - grip);
+  if (!model.gripOverCuff) paintHand(ctx, model.grip, wrist, heading, model.gripLength, grip);
+  // One sleeve follows the same shoulder, elbow and cuff in every pose.
+  drawSkinned(ctx, model.arms[index], shoulder, elbow, wrist, heading, model.palm);
+  if (model.gripOverCuff) paintHand(ctx, model.grip, wrist, heading, model.gripLength, grip);
 }
