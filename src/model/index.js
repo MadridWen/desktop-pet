@@ -5,7 +5,7 @@ import { drawDesk, mouseTarget, target } from './desk.js';
 import { drawBackHair, drawFace, drawFan, drawRobe, palette } from './portrait.js';
 
 const origin = { x: 235, y: 384 };
-const sceneWidth = 510, sceneHeight = 490;
+const sceneWidth = 548, sceneHeight = 490;
 const leftShoulder = { x: 185, y: 290 };
 const rightShoulder = { x: 280, y: 290 };
 const intervals = [[83, 82, 78], [13, 9, 14]];
