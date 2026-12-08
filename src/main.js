@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, powerMonitor, screen, shell } =
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, powerMonitor, protocol, screen, shell } =
   require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -8,6 +8,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const launchAtLogin = require('./launch-at-login');
 const outfitPack = require('./outfit-pack');
+const { scheme, readLegacyDevices, respondToDeviceRequest } = require('./device-images');
 const { presets, isPreset } = require('./presets');
 const { isCharacterScale, loadOutfits } = require('./outfits');
 
@@ -29,7 +30,7 @@ const nativePath = app.isPackaged
   ? path.join(process.resourcesPath, 'input.node')
   : path.join(__dirname, '..', 'native', 'build', 'Release', 'input.node');
 
-let pet, settings, tray, dataDir, config, input, timer, moveTimer, lastPoint;
+let pet, settings, tray, dataDir, config, devices, input, timer, moveTimer, lastPoint;
 let petReleaseTimer, nextCursorSample = 0, lastPointerUse = 0;
 let editingAppearance = false;
 let dozeTimer, lastActivityAt, dozing = false;
@@ -44,6 +45,7 @@ let sleeping = false;
 let status = supportsInput ? 'off' : 'unavailable';
 
 app.setName('Blossom Desk Pet');
+protocol.registerSchemesAsPrivileged([{ scheme, privileges: { standard: true, secure: true } }]);
 
 function loadConfig() {
   let saved;
@@ -192,6 +194,7 @@ function state() {
     characterPreset: outfit.characterPreset,
     presets,
     keyboardLayout: config.keyboardLayout,
+    devices: devices.state,
     outfitId: config.outfitId,
     outfits: config.outfits.map(({ id, name }) => ({ id, name })),
     privacyInput: config.privacyInput,
@@ -697,6 +700,8 @@ function startApp() {
   dataDir = path.join(app.getPath('userData'), 'appearance');
   fs.mkdirSync(dataDir, { recursive: true });
   config = loadConfig();
+  devices = readLegacyDevices(dataDir);
+  protocol.handle(scheme, request => respondToDeviceRequest(request,devices));
   try {
     input = require(nativePath);
     input.setPrivacy(config.privacyInput);

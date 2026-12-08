@@ -55,7 +55,8 @@ function launchAtLogin(app, enabled, platform = process.platform) {
   if (platform === 'win32') {
     const name = app.isPackaged ? 'Blossom Desk Pet' : 'Blossom Desk Pet (Development)';
     const args = app.isPackaged ? [] : [app.getAppPath()];
-    const options = { path: process.execPath, args };
+    const portable = app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE;
+    const options = { path: portable || process.execPath, args };
     if (enabled !== undefined) app.setLoginItemSettings({ ...options, name, openAtLogin: enabled, enabled });
     // launchItems also reflects changes made in Task Manager's Startup apps tab.
     const { launchItems } = app.getLoginItemSettings(options);

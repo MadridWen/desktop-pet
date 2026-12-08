@@ -1,217 +1,221 @@
 import { solveArm } from './arm-ik.js';
 import { defaultPreset, isPreset } from '../presets.js';
-import { drawArm } from './arm-art.js';
-import { drawDesk, mouseTarget, target } from './desk.js';
-import { drawBackHair, drawFace, drawFan, drawRobe, palette } from './portrait.js';
+import { createDesk } from './desk.js';
+import { loadCharacter, paintUnderlay, paintHead, paintRiggedArm } from './layers.js';
 
-const origin = { x: 235, y: 384 };
-const sceneWidth = 548, sceneHeight = 490;
-const fanSilhouette = { left: 43, right: 456 };
-const sceneCenter = 240;
-const leftShoulder = { x: 185, y: 290 };
-const rightShoulder = { x: 280, y: 290 };
-const intervals = [[83, 82, 78], [13, 9, 14]];
-const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-const between = (a, b, t) => a + (b-a)*t;
+const origin = { x:172,y:317 };
+const sceneWidth = 338, sceneHeight = 388;
+const clamp = (n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+const between = (a,b,t)=>a+(b-a)*t;
 
-function createScene(container) {
-  const canvas = document.createElement('canvas');
-  canvas.setAttribute('aria-hidden', 'true');
-  container.append(canvas);
-  const ctx = canvas.getContext('2d', { alpha: true });
-  container.dataset.renderer = 'canvas2d';
-  let pixelRatio = 1, viewScale = 1, viewX = 0, viewY = 0;
-  let preset = defaultPreset, layout = 'full', speed = 1, scale = 1;
-  let displayed = false, raf = 0, lastFrame = 0, time = 0;
-  let typingUntil = 0, pointerUntil = 0, clickUntil = 0, pressedKey = 0, typingHand = 0;
-  let blinkAt = -1, nextBlink = 3.3, manualBlinkAt = -1;
-  let doze = false, covered = false;
-  let useMouse = 0, privacy = 0, asleep = 0, lookX = 0, lookY = 0, shiftX = 0;
-  let mouseX = 0, mouseY = 0, pointerX = 0, pointerY = 0, click = 0, scroll = 0, alternate = 0;
-  let keyTarget;
-  const arm = [{ x: 181, y: 364 }, { x: 326, y: 366 }];
-  const typingDuration = ms => ms / speed;
+function createScene(container, previewMaxScale) {
+  const scene = document.createElement('div');
+  scene.className = 'scene';
+  scene.setAttribute('aria-hidden','true');
+  container.append(scene);
+  const desk = createDesk(scene);
+  const layers = ['underlay','overlay'].map(name=>{
+    const canvas=document.createElement('canvas');
+    canvas.className='texture-'+name;
+    scene.append(canvas);
+    return canvas.getContext('2d',{alpha:true});
+  });
+  container.dataset.renderer='canvas2d';
+  container.dataset.binding='texture-mesh';
+  let active=false, frameId=0, lastFrame=0, time=0, revision=0, model=null;
+  let preset=defaultPreset, layout='full', size=1, previewSize=1, speed=1, pixelRatio=1;
+  let covered=false, doze=false, privacy=0, asleep=0, blendMouse=0, dx=0, dy=0, gazeX=0, gazeY=0;
+  let mouseX=0,mouseY=0, pointerX=0,pointerY=0,click=0,scroll=0;
+  let typingEnds=0,pointerEnds=0,clickEnds=0,scrollEnds=0;
+  let keyTarget=null,pressed=0,handIndex=0,alternate=0;
+  let blinkAt=-1,nextBlink=3.8, sampleBlink=-1;
+  const arms=[{x:150,y:314},{x:237,y:314}];
+  const typingDuration=ms=>ms/speed;
+
+  function reset() {
+    typingEnds=pointerEnds=clickEnds=scrollEnds=time;
+    pressed=0;
+    sampleBlink=-1;
+    desk.highlight(0);
+  }
 
   function animate(packet) {
+    if (!active || doze || covered) return;
     if (packet.moved || packet.clicks || packet.scroll) {
-      pointerUntil = time+.94;
-      mouseX = clamp(packet.x ?? 0, -1, 1);
-      mouseY = clamp(packet.y ?? 0, -1, 1);
-      if (packet.clicks) {
-        click = packet.clicks;
-        clickUntil = time+.19;
-      }
-      if (packet.scroll === 1) scroll++;
-      if (packet.scroll === 2) scroll--;
+      pointerEnds=time+.72;
+      mouseX=clamp(packet.x??0,-1,1);
+      mouseY=clamp(packet.y??0,-1,1);
+      if (packet.clicks) { click=packet.clicks;clickEnds=time+.24; }
+      if (packet.scroll) { scroll=packet.scroll;scrollEnds=time+.16; }
     }
     if (packet.key || packet.typing) {
-      pressedKey = packet.typing || covered ? 0 : packet.key;
-      const key = target(layout, pressedKey);
-      typingHand = key ? Number(key.x > 275) : alternate++ % 2;
-      const fallback = intervals[typingHand][Math.floor(alternate/2) % 3];
-      keyTarget = key ?? target(layout, fallback) ?? target(layout, 82);
-      typingUntil = time + typingDuration(440)/1000;
-      if (!typingHand) pointerUntil = time;
+      const key=packet.typing ? null : desk.key(packet.key);
+      pressed=key ? packet.key : 0;
+      handIndex=key ? Number(key.x>(desk.rest(0).x+desk.rest(1).x)/2) : alternate++%2;
+      keyTarget=key ?? desk.rest(handIndex);
+      typingEnds=time + typingDuration(475)/1000;
+      if (!handIndex || !(packet.moved || packet.clicks || packet.scroll)) pointerEnds=time;
     }
   }
 
-  function stage(callback) {
+  function clear(ctx) {
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
+  }
+
+  function staged(ctx,drawLayer) {
     ctx.save();
-    ctx.translate(origin.x + shiftX, origin.y);
-    ctx.scale(scale, scale);
-    ctx.translate(-origin.x, -origin.y);
-    callback();
+    ctx.translate(origin.x+dx,origin.y+dy);
+    ctx.scale(size,size);
+    ctx.translate(-origin.x,-origin.y);
+    drawLayer();
     ctx.restore();
   }
 
   function draw(dt) {
-    const approach = rate => dt ? 1-Math.exp(-dt*rate) : 1;
-    const typing = !covered && !doze && time < typingUntil;
-    const pointer = !covered && !doze && time < pointerUntil;
-    const key = typing ? keyTarget : null;
-    pointerX = between(pointerX, mouseX, approach(13));
-    pointerY = between(pointerY, mouseY, approach(13));
-    const mouse = mouseTarget(pointerX, pointerY);
-    const activity = key || (pointer ? mouse : null);
-    const wanted = activity ? clamp((activity.x-235)*.23,-35,33) : 0;
-    const findPosition = (activity?.x ?? 235) - 235;
-    const offset = scale < 1 ? (1-scale)*findPosition : 0;
-    let shift = wanted*scale + offset;
-    if (preset === 'sakura-fan') {
-      // Keep the fan and trailing ribbons in frame, including during a reach.
-      const margin = 7;
-      const left = origin.x + (fanSilhouette.left-origin.x)*scale;
-      const right = origin.x + (fanSilhouette.right-origin.x)*scale;
-      shift = clamp(shift, sceneCenter-sceneWidth/2+margin-left, sceneCenter+sceneWidth/2-margin-right);
-    }
-    shiftX = between(shiftX, shift, approach(9));
-    useMouse = between(useMouse, Number(pointer), approach(12));
-    asleep = between(asleep, Number(doze), approach(4));
-    privacy = between(privacy, Number(covered), approach(13));
-    lookX = between(lookX, activity ? clamp((activity.x-235)/114,-1,1) : 0, approach(11));
-    lookY = between(lookY, activity ? .78 : asleep*.65, approach(11));
-    if (time >= nextBlink) {
-      blinkAt = time;
-      nextBlink = time+3.7+Math.random()*2.3;
-    }
-    const blink = clamp(1 - Math.abs(time-blinkAt-.10)/.10, 0, 1);
-    const manualAge = time-manualBlinkAt;
-    const blinkNow = manualBlinkAt < 0 ? 0 : clamp(Math.min(manualAge/.16,(.57-manualAge)/.14),0,1);
-    const closed = Math.max(asleep, privacy*1.16, blink, blinkNow);
-    const breathe = 1.65*Math.sin(time*2.2) + 4*asleep;
-    const tilt = -.023*Math.sin(time) + .044*lookX - .075*useMouse + .15*asleep;
-    const sway = .037*Math.sin(time*2.2)-useMouse*.035;
-    const c = palette(preset);
-    const pose = privacy > .82 ? 'cover' : asleep > .82 ? 'doze' :
-      closed > .78 ? 'blink' : typing ? 'typing' : pointer ? 'mouse' : 'idle';
-    if (container.dataset.pose !== pose) container.dataset.pose = pose;
+    const step=rate=>dt>0 ? 1-Math.exp(-dt*rate) : 1;
+    const type=!covered&&!doze&&time<typingEnds;
+    const aimingMouse=!covered&&!doze&&time<pointerEnds;
+    blendMouse=between(blendMouse,Number(aimingMouse),step(13));
+    pointerX=between(pointerX,mouseX,step(18));
+    pointerY=between(pointerY,mouseY,step(18));
+    privacy=between(privacy,Number(covered),step(17));
+    asleep=between(asleep,Number(doze),step(5));
+    const targetMouse=desk.updatePointer(pointerX,pointerY,covered||time>=clickEnds?0:click,covered||time>=scrollEnds?0:scroll);
+    const activity=type?keyTarget:aimingMouse?targetMouse:null;
+    const rest=activity??origin;
+    const reachX=activity ? clamp((rest.x-origin.x)*.27,-32,30) : 0;
+    const reachY=activity ? clamp((rest.y-origin.y)*.14,-6,8) : 0;
+    const miniature=Math.max(0,1-size);
+    let wantX=reachX*size+miniature*(rest.x-origin.x);
+    // The fan sits outside the hair, so reserve room for it on a far-right reach.
+    const xMax=preset==='sakura-fan'?325:314;
+    const xMin=preset==='sakura-fan'?56:72;
+    wantX=clamp(wantX,3-(origin.x+(xMin-origin.x)*size),335-(origin.x+(xMax-origin.x)*size));
+    dx=between(dx,wantX,step(9));
+    dy=between(dy,reachY*size+miniature*(rest.y-origin.y),step(9));
+    gazeX=between(gazeX,activity?clamp((rest.x-origin.x)/100,-1,1):0,step(11));
+    gazeY=between(gazeY,activity?.y>origin.y ? .82 : 0,step(11));
+    if (time>=nextBlink) { blinkAt=time;nextBlink=time+3.6+Math.random()*2.4; }
+    const auto=clamp(1-Math.abs(time-blinkAt-.106)/.106,0,1);
+    const sample=sampleBlink<0?0:clamp(Math.min((time-sampleBlink)/.13,(.58-time+sampleBlink)/.15),0,1);
+    const closed=Math.max(privacy,asleep,auto,sample);
+    const pose=privacy>.84 ? 'cover' : asleep>.84 ? 'doze' : closed>.8 ? 'blink' : type ? 'typing' : aimingMouse ? 'mouse' : 'idle';
+    if (container.dataset.pose!==pose) container.dataset.pose=pose;
+    desk.highlight(type&&time<typingEnds-typingDuration(192)/1000 ? pressed : 0);
+    if (!model) return;
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(pixelRatio*viewScale, 0, 0, pixelRatio*viewScale, pixelRatio*viewX, pixelRatio*viewY);
-    ctx.lineJoin = ctx.lineCap = 'round';
-    stage(() => {
-      if (preset === 'sakura-fan') drawFan(ctx, c, Math.sin(time*1.65)*.051+lookX*.023);
-      drawBackHair(ctx, c, sway, tilt);
-      drawRobe(ctx, c, breathe);
-    });
-    const highlighted = typing && time < typingUntil - typingDuration(190)/1000 ? pressedKey : 0;
-    const visibleClick = covered || time >= clickUntil ? 0 : click;
-    drawDesk(ctx, c, layout, highlighted, { x: pointerX, y: pointerY, click: visibleClick, scroll });
-
-    const faceX = lookX*4 - 7*useMouse;
-    const faceY = breathe+5*lookY+11*asleep+2*privacy;
-    const paintFace = () => drawFace(ctx, c, {
-      dx: faceX, dy: faceY, tilt, twitch: Math.sin(time*2.5)*.035,
-      lookX, lookY, closed, tasselMotion: sway*2.7, preset, sleeping: asleep
-    });
-    stage(() => {
-      paintFace();
-      for (const [index, rest] of [layout === 'full' ? 97 : 80, 10].entries()) {
-        const side = index ? 1 : -1;
-        const home = index ? rightShoulder : leftShoulder;
-        const shoulder = { x: home.x + lookX*3.5, y: home.y + breathe + side*lookX*4.3 };
-        const atKey = typing && typingHand === index;
-        const destination = atKey ? key : target(layout, rest);
-        const tap = atKey ? 3.1*Math.sin(Math.PI*clamp((typingUntil-time)*speed/.44,0,1)) : 0;
-        let destX = destination.x, destY = destination.y - (atKey ? 18 : 20)*scale+tap;
-        if (!index) {
-          destX = between(destX, mouse.x-2, useMouse);
-          destY = between(destY, mouse.y-11*scale, useMouse);
-        }
-        const eye = { x: (index ? 266 : 204)+faceX, y: 221+faceY };
-        const x = between((destX-origin.x-shiftX)/scale+origin.x, eye.x, privacy);
-        const y = between((destY-origin.y)/scale+origin.y, eye.y, privacy);
-        arm[index].x = between(arm[index].x, x, approach(17*speed));
-        arm[index].y = between(arm[index].y, y, approach(17*speed));
-        const pose = solveArm(shoulder, arm[index], { x: side, y: .12 }, 71, 72);
-        const angle = between(clamp((shoulder.x-pose.wrist.x)*.006,-.52,.52), side*3.03, privacy);
-        drawArm(ctx, c, shoulder, pose.elbow, pose.wrist, side, angle,
-          between(!index ? useMouse : 0, 0, privacy));
+    const breathe=Math.sin(time*2.04)*1.05+asleep*2;
+    const headMotion={ time, lookX:gazeX,lookY:gazeY,breathe,grip:blendMouse,
+      tilt:Math.sin(time*1.12)*.012+gazeX*.024+asleep*.10, sleep:asleep,closed };
+    const [back,front]=layers;
+    clear(back);
+    clear(front);
+    staged(back,()=>paintUnderlay(back,model,headMotion));
+    staged(front,()=>{
+      paintHead(front,model,headMotion);
+      for (const [i,home] of model.shoulders.entries()) {
+        const side=i?1:-1;
+        const shoulder={x:home.x+gazeX*2.5,y:home.y+breathe+side*gazeX*2.25};
+        const atKey=type&&handIndex===i;
+        const normal=atKey?keyTarget:desk.rest(i);
+        const tap=atKey?Math.sin(Math.PI*clamp((typingEnds-time)*speed/.475,0,1))*2.6:0;
+        const baseAngle=clamp((normal.x-shoulder.x)*.0043,-.52,.52);
+        const grip=i?0:blendMouse;
+        const handLength=between(model.palm,model.arms[2]?model.palm*.74:model.palm*.84,grip);
+        const aim=between(baseAngle,.025,grip);
+        const targetX=between(normal.x,targetMouse.x,grip)-Math.sin(aim)*handLength*size;
+        const targetY=between(normal.y+tap,targetMouse.y,grip)-Math.cos(aim)*handLength*size;
+        const cover=model.coverPoints?.[i]??{
+          x:model.head.rect[0]+model.head.rect[2]*model.head.eyes[i][0],
+          y:model.head.rect[1]+model.head.rect[3]*model.head.eyes[i][1]+19
+        };
+        const wakeX=origin.x+(targetX-origin.x-dx)/size;
+        const wakeY=origin.y+(targetY-origin.y-dy)/size;
+        arms[i].x=between(arms[i].x,between(wakeX,cover.x,privacy),step(15*speed));
+        arms[i].y=between(arms[i].y,between(wakeY,cover.y+breathe,privacy),step(15*speed));
+        const bones=solveArm(shoulder,arms[i],{x:side,y:.32},model.upper,model.lower);
+        const heading=between(aim,side*3.03,privacy);
+        paintRiggedArm(front,model,i,shoulder,bones,heading,grip);
       }
     });
   }
 
   function resize() {
-    const { clientWidth: width, clientHeight: height } = container;
-    if (!width || !height) return;
-    pixelRatio = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(width*pixelRatio);
-    canvas.height = Math.round(height*pixelRatio);
-    viewScale = Math.min(width/sceneWidth,height/sceneHeight);
-    viewX = (width-480*viewScale)/2;
-    viewY = (height-480*viewScale)/2+7*viewScale;
+    const w=container.clientWidth,h=container.clientHeight;
+    if (!w||!h) return;
+    const fitted=Math.min(w/sceneWidth,h/sceneHeight)*previewSize;
+    scene.style.transform=`translate(-50%, -50%) scale(${fitted})`;
+    pixelRatio=clamp((window.devicePixelRatio||1)*fitted,1,2.5);
+    for(const ctx of layers) {
+      ctx.canvas.width=Math.round(sceneWidth*pixelRatio);
+      ctx.canvas.height=Math.round(sceneHeight*pixelRatio);
+    }
+    desk.measure();
     draw(0);
   }
-  const observer = new ResizeObserver(resize);
+
+  const observer=new ResizeObserver(resize);
   observer.observe(container);
 
   function frame(now) {
-    if (!displayed) return;
-    raf = requestAnimationFrame(frame);
-    if (lastFrame && now-lastFrame < 30) return;
-    const delta = lastFrame ? Math.min((now-lastFrame)/1000,.10) : 1/30;
-    lastFrame = now;
-    time += delta;
-    draw(delta);
+    if(!active)return;
+    frameId=requestAnimationFrame(frame);
+    if(lastFrame&&now-lastFrame<29)return;
+    const dt=lastFrame?Math.min(.10,(now-lastFrame)/1000):1/30;
+    lastFrame=now;
+    time+=dt;
+    draw(dt);
   }
 
-  function setActive(active) {
-    if (displayed === Boolean(active)) return;
-    displayed = Boolean(active);
-    if (displayed) {
-      lastFrame = 0;
-      raf = requestAnimationFrame(frame);
-    } else cancelAnimationFrame(raf);
+  function setActive(next) {
+    if(active===Boolean(next))return;
+    active=Boolean(next);
+    if(active){ lastFrame=0;frameId=requestAnimationFrame(frame); }
+    else cancelAnimationFrame(frameId);
   }
 
-  function reset() {
-    typingUntil = pointerUntil = clickUntil = time;
-    pressedKey = 0;
-    manualBlinkAt = -1;
+  function activateCharacter(id) {
+    const request=++revision;
+    loadCharacter(id).then(loaded=>{
+      if(request!==revision)return;
+      model=loaded;
+      container.dataset.preset=id;
+      delete container.dataset.textureError;
+      draw(0);
+    }).catch(error=>{
+      if(request!==revision)return;
+      container.dataset.textureError='true';
+      console.error('Could not load desktop pet artwork:',error);
+    });
   }
 
   resize();
+  activateCharacter(preset);
   return {
-    animate, setActive, reset, typingDuration,
+    animate,reset,setActive,typingDuration,
     appearance(state) {
-      preset = isPreset(state.characterPreset) ? state.characterPreset : defaultPreset;
-      container.dataset.preset = preset;
-      const nextLayout = state.keyboardLayout === 'tkl' ? 'tkl' : 'full';
-      if (nextLayout !== layout) reset();
-      layout = nextLayout;
-      scale = (state.characterScale ?? 100)/100;
-      speed = (state.typingSpeed ?? 100)/100;
-      draw(0);
+      const id=isPreset(state.characterPreset)?state.characterPreset:defaultPreset;
+      const keyboard=state.keyboardLayout==='tkl'?'tkl':'full';
+      if(keyboard!==layout)reset();
+      layout=keyboard;
+      size=clamp((state.characterScale??100)/100,.10,1.20);
+      speed=clamp((state.typingSpeed??100)/100,.50,1.50);
+      if(previewMaxScale)previewSize=Math.min(1,(state.scale??100)/previewMaxScale);
+      desk.appearance(state);
+      if(id!==preset){ preset=id;activateCharacter(preset); }
+      resize();
     },
-    setDozing(value) { doze = Boolean(value); },
-    setCoverEyes(value) {
-      covered = Boolean(value);
-      if (covered) reset();
+    setDozing(next) { doze=Boolean(next); },
+    setCoverEyes(next) {
+      if(covered===Boolean(next))return;
+      covered=Boolean(next);
+      if(covered)reset();
     },
-    blink() { manualBlinkAt = time; },
-    dispose() { setActive(false); observer.disconnect(); }
+    blink() { sampleBlink=time; },
+    dispose() { setActive(false);observer.disconnect();revision++; }
   };
 }
 
-window.createScene = createScene;
+window.createScene=createScene;

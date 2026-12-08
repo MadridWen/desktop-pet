@@ -15,6 +15,7 @@ const original = JSON.stringify({
   characterPreset: 'red-butterfly', characterScale: 85
 });
 fs.writeFileSync(path.join(profile, 'settings.json'), original);
+fs.copyFileSync(path.join(__dirname, '../assets/icon.png'), path.join(profile,'mouse.png'));
 app.setPath('userData', root);
 
 async function until(label, predicate) {
@@ -42,6 +43,16 @@ async function run() {
   assert.equal(state.characterScale, 85);
   assert.equal(state.characterPreset, 'red-butterfly');
   assert.equal(state.keyboardLayout, 'tkl');
+  assert.equal(state.devices.mouse.src, 'pet-device://image/mouse');
+  await until('saved mouse image', () => petUi("!document.querySelector('.mouse .device-image').hidden"));
+  const gear = await petUi(`(() => {
+    const mouse = document.querySelector('.mouse');
+    const primary = mouse.querySelector('.mouse-left').getBoundingClientRect();
+    const secondary = mouse.querySelector('.mouse-right').getBoundingClientRect();
+    const body = mouse.getBoundingClientRect();
+    return { controlsAtFarEnd: primary.y > body.y + body.height/2, primaryOnRight: primary.x > secondary.x };
+  })()`);
+  assert.deepEqual(gear, { controlsAtFarEnd: true, primaryOnRight: true });
   assert.equal(await petUi("typeof deskPet.changeImage"), 'undefined');
   await petUi('deskPet.openSettings()');
   await until('2D settings', () => find('settings.html')?.isVisible());

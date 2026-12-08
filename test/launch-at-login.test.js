@@ -70,3 +70,21 @@ test('XDG login entry survives app restarts, respects desktop settings and uses 
   assert.equal(launch(false), 'off');
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['another.desktop']);
 });
+
+test('Windows portable startup uses the launcher instead of the temporary extraction path', t=>{
+  const previous=process.env.PORTABLE_EXECUTABLE_FILE;
+  const launcher='C:\\Applications\\BlossomDeskPet.exe';
+  process.env.PORTABLE_EXECUTABLE_FILE=launcher;
+  t.after(()=>{
+    if (previous===undefined) delete process.env.PORTABLE_EXECUTABLE_FILE;
+    else process.env.PORTABLE_EXECUTABLE_FILE=previous;
+  });
+  let registered;
+  const app={
+    isPackaged:true,
+    setLoginItemSettings:set=>{ registered=set; },
+    getLoginItemSettings:()=>({launchItems:[{...registered,scope:'user'}]})
+  };
+  assert.equal(launchAtLogin(app,true,'win32'),'on');
+  assert.equal(registered.path,launcher);
+});

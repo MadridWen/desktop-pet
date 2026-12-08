@@ -285,8 +285,7 @@ get('toggle').addEventListener('click', () => action(() => api.setOptions({ enab
 api.onState(update);
 api.onSceneActive(active => {
   liveActive = active;
-  if (!active) player.stop();
-  preview.setActive(active);
+  if (!player.playing) preview.setActive(active);
 }).catch(error => console.error('Could not read preview visibility:', error));
 api.onDozing(dozing => {
   liveDozing = dozing;
