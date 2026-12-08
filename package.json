@@ -1,8 +1,8 @@
 {
   "name": "blossom-desk-pet",
   "productName": "Blossom Desk Pet",
-  "version": "1.0.29",
-  "description": "花影桌宠 · 随鼠标和键盘动作的桌面伙伴",
+  "version": "1.1.0",
+  "description": "花影桌宠 · 使用实时 2D 矢量骨骼的桌面伙伴",
   "author": "MadridWen",
   "license": "MIT",
   "main": "src/main.js",
@@ -10,13 +10,17 @@
   "scripts": {
     "start": "electron .",
     "build:native": "node-gyp rebuild --directory=native",
-    "check": "node scripts/check.cjs",
-    "package": "npm run build:native && electron-builder --publish never"
+    "check": "npm run build:renderer && node scripts/check.cjs",
+    "package": "npm run build:native && electron-builder --publish never",
+    "build:renderer": "node scripts/build-renderer.cjs",
+    "prestart": "npm run build:renderer",
+    "prepackage": "npm run build:renderer"
   },
   "devDependencies": {
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
-    "node-gyp": "12.4.0"
+    "node-gyp": "12.4.0",
+    "esbuild": "0.28.2"
   },
   "build": {
     "appId": "com.madridwen.blossomdeskpet",
@@ -24,8 +28,10 @@
     "npmRebuild": false,
     "files": [
       "src/**/*",
-      "assets/*.png",
-      "assets/characters/red-butterfly/*.png",
+      "!src/model/**",
+      "assets/icon.png",
+      "assets/tray.png",
+      "assets/tray-win.png",
       "package.json"
     ],
     "extraResources": [

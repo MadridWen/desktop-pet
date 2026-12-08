@@ -47,48 +47,5 @@ const numberPadKeys = [
   [98, '0', 2], [99, '.']
 ];
 
-function createDeskKeyboard(container) {
-  const keys = new Map();
 
-  function makeKey(id, legend) {
-    const key = document.createElement('span');
-    key.className = id ? 'key' : 'keyboard-gap';
-    if (id) {
-      key.dataset.key = id;
-      key.textContent = legend;
-      if (legend.length > 2) key.classList.add('key-long');
-      keys.set(id, key);
-    }
-    return key;
-  }
-
-  for (const [kind, rows, columnsPerUnit] of [
-    ['typing', typingRows, 4],
-    ['navigation', navigationRows, 1]
-  ]) {
-    const bank = document.createElement('div');
-    bank.className = 'keyboard-bank keyboard-' + kind;
-    for (const entries of rows) {
-      const row = document.createElement('div');
-      row.className = 'keyboard-row';
-      for (const [id, legend, units = 1] of entries) {
-        const key = makeKey(id, legend);
-        key.style.gridColumn = 'span ' + units * columnsPerUnit;
-        row.append(key);
-      }
-      bank.append(row);
-    }
-    container.append(bank);
-  }
-
-  const numberPad = document.createElement('div');
-  numberPad.className = 'keyboard-number-pad';
-  for (const [id, legend, columns = 1, rows = 1] of numberPadKeys) {
-    const key = makeKey(id, legend);
-    key.style.gridColumn = 'span ' + columns;
-    key.style.gridRow = 'span ' + rows;
-    numberPad.append(key);
-  }
-  container.append(numberPad);
-  return keys;
-}
+module.exports = { typingRows, navigationRows, numberPadKeys };
