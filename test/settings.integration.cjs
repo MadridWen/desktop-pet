@@ -25,6 +25,95 @@ async function until(label, predicate) {
   }
 }
 
+async function checkRangeUpdates(ui) {
+  await ui(`(() => {
+    const test = window.rangeTest = { timers: [], setTimeout: window.setTimeout, state: null };
+    deskPet.onState(state => { test.state = state; });
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 80) return test.setTimeout.call(window, callback, delay, ...args);
+      // Hold the coalescing delay so state changes do not race a real timer.
+      test.timers.push(() => callback(...args));
+      return 0;
+    };
+  })()`);
+  const input = (id, value) => ui(`(() => {
+    const slider = document.getElementById(${JSON.stringify(id)});
+    slider.value = ${value};
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const release = () => ui(`(async () => {
+    rangeTest.timers.shift()();
+    await Promise.resolve();
+  })()`);
+  const pending = (id, option) => until(option + ' coalescing delay', () => ui(
+    `rangeTest.timers.length === 1 && rangeTest.state?.${option} ===
+      document.getElementById(${JSON.stringify(id)}).valueAsNumber`
+  ));
+  async function check(id, value) {
+    const shown = await ui(`(() => {
+      const slider = document.getElementById(${JSON.stringify(id)});
+      return {
+        value: slider.valueAsNumber,
+        output: document.querySelector('output[for="' + slider.id + '"]').value,
+        aria: slider.getAttribute('aria-valuetext'),
+        progress: slider.style.getPropertyValue('--range-progress'),
+        min: Number(slider.min), max: Number(slider.max)
+      };
+    })()`);
+    assert.equal(shown.value, value, id + ' value');
+    assert.equal(shown.output, `${value}%`, id + ' output');
+    assert.equal(shown.aria, `${value}%`, id + ' accessible value');
+    assert.equal(shown.progress, `${100 * (value - shown.min) / (shown.max - shown.min)}%`, id + ' progress');
+  }
+  try {
+    for (const [id, option] of [['scale', 'scale'], ['character-scale', 'characterScale'], ['typing-speed', 'typingSpeed']]) {
+      await input(id, 110);
+      await pending(id, option);
+      await ui(`deskPet.setOptions({ ${option}: 50 })`);
+      await until(option + ' external state', () => ui(`rangeTest.state.${option} === 50`));
+      await check(id, 110);
+      await release();
+      await check(id, 50);
+    }
+
+    await input('character-scale', 80);
+    await pending('character-scale', 'characterScale');
+    await input('character-scale', 95);
+    await input('character-scale', 110);
+    await release();
+    await pending('character-scale', 'characterScale');
+    await release();
+    await check('character-scale', 110);
+    assert.equal((await ui('deskPet.getState()')).characterScale, 110);
+
+    const writeFileSync = fs.writeFileSync;
+    try {
+      fs.writeFileSync = (file, ...args) => {
+        if (file === path.join(profile, 'vector-settings.json.tmp')) throw new Error('Simulated settings write failure');
+        return writeFileSync(file, ...args);
+      };
+      await input('character-scale', 100);
+      await until('failed slider save', () => ui("document.querySelector('#feedback').textContent.includes('设置保存失败')"));
+      await check('character-scale', 110);
+      assert.equal((await ui('deskPet.getState()')).characterScale, 110);
+    } finally {
+      fs.writeFileSync = writeFileSync;
+    }
+    await input('character-scale', 100);
+    await pending('character-scale', 'characterScale');
+    await release();
+    await check('character-scale', 100);
+    assert.equal(await ui('rangeTest.timers.length'), 0);
+    console.log('PASS slider state resync, coalesced drag updates and failed-save recovery');
+  } finally {
+    await ui(`(() => {
+      window.setTimeout = rangeTest.setTimeout;
+      for (const resume of rangeTest.timers.splice(0)) resume();
+      delete window.rangeTest;
+    })()`);
+  }
+}
+
 async function run() {
   const filePath = path.join(root, 'fixture.blossom2d');
   dialog.showSaveDialog = async () => ({ filePath });
@@ -67,6 +156,7 @@ async function run() {
   assert.equal(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8'), original);
   const saved = JSON.parse(fs.readFileSync(path.join(profile, 'vector-settings.json'), 'utf8'));
   assert.equal(saved.outfits.find(outfit => outfit.id === saved.outfitId).characterPreset, 'sakura-fan');
+  await checkRangeUpdates(ui);
   console.log('PASS model window, settings preview, migration, preset changes and configuration round trip');
 }
 

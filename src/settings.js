@@ -115,6 +115,7 @@ function bindPercentRange(id, option) {
       } while (slider.valueAsNumber !== value);
     } finally {
       pending = false;
+      showValue(latest[option]);
     }
   });
 
